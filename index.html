@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TimberSpace | Sketch to CAD</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: #0f172a;
+  color: #e2e8f0;
+  font-family: Arial, sans-serif;
+}
+
+header {
+  background: #1e293b;
+  padding: 20px;
+  text-align: center;
+  border-bottom: 2px solid #38bdf8;
+}
+
+h1 { margin: 0 0 8px; color: #38bdf8; }
+header p { margin: 0; color: #cbd5e1; }
+
+main {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 16px;
+  padding: 16px;
+}
+
+.panel {
+  background: #1e293b;
+  padding: 18px;
+  border-radius: 12px;
+}
+
+label {
+  display: block;
+  margin: 14px 0 6px;
+  font-size: 14px;
+}
+
+input, select {
+  width: 100%;
+  padding: 9px;
+  background: #0f172a;
+  color: white;
+  border: 1px solid #64748b;
+  border-radius: 6px;
+}
+
+button {
+  padding: 10px 12px;
+  margin: 5px 4px 5px 0;
+  background: #0284c7;
+  color: white;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+button.active { background: #059669; }
+button:hover { filter: brightness(1.15); }
+
+#workspace {
+  height: 70vh;
+  min-height: 380px;
+  background: #020617;
+  border: 1px solid #475569;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+#status {
+  margin-top: 12px;
+  color: #7dd3fc;
+  line-height: 1.5;
+}
+
+small {
+  color: #cbd5e1;
+  line-height: 1.5;
+  display: block;
+  margin-top: 12px;
+}
+
+@media (max-width: 800px) {
+  main { grid-template-columns: 1fr; }
+  #workspace { height: 55vh; }
+}
+</style>
+</head>
+
+<body>
+
+<header>
+  <h1>TimberSpace Sketch to CAD</h1>
+  <p>PDF & Image to Editable CAD Drawing</p>
+</header>
+
+<main>
+
+<section class="panel">
+  <h3>1. Upload Drawing</h3>
+
+  <input id="upload" type="file"
+    accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/*">
+
+  <div id="pdfOptions" hidden>
+    <label for="pageSelect">Select PDF Page</label>
+    <select id="pageSelect"></select>
+  </div>
+
+  <label for="opacity">Drawing Opacity</label>
+  <input id="opacity" type="range" min="10" max="100" value="70">
+
+  <hr>
+
+  <h3>2. CAD Tools</h3>
+
+  <button id="lineBtn" class="active">Line</button>
+  <button id="polyBtn">Polyline</button>
+  <button id="calBtn">Calibrate</button>
+  <button id="finishBtn">Finish</button>
+
+  <label for="distance">Known Dimension</label>
+  <input id="distance" type="number" value="120"
+    min="0.0001" step="any">
+
+  <label for="units">Drawing Units</label>
+  <select id="units">
+    <option value="4">Millimeters</option>
+    <option value="5">Centimeters</option>
+    <option value="6">Meters</option>
+    <option value="1">Inches</option>
+    <option value="2">Feet</option>
+  </select>
+
+  <small id="scaleInfo">
+    Scale not calibrated.
+  </small>
+
+  <hr>
+
+  <h3>3. Export</h3>
+
+  <button id="undoBtn">Undo</button>
+  <button id="clearBtn">Clear</button>
+  <button id="exportBtn">Download DXF</button>
+
+  <small>
+    Upload a PDF or image, calibrate using a known
+    dimension, then trace the drawing.
+    Open the downloaded DXF in AutoCAD to save as DWG.
+  </small>
+</section>
+
+<section>
+  <div id="workspace">
+    <canvas id="canvas"></canvas>
+  </div>
+  <div id="status" role="status" aria-live="polite">
+    Upload a PDF or image to begin.
+  </div>
+</section>
+
+</main>
+
+<script>
+"use strict";
+
+const $ = id => document.getElementById(id);
+const canvas = $("canvas");
+const ctx = canvas.getContext("2d");
+
+let pdfDocument = null;
+let image = null;
+let imageWidth = 1000;
+let imageHeight = 700;
+
+let segments = [];
+let pending = null;
+let cursor = null;
+let mode = "line";
+let scale = 1;
+let calibrated = false;
+
+function status(message) {
+  $("status").textContent = message;
+}
+
+function resizeCanvas() {
+  const rect = canvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+
+  canvas.width = Math.round(rect.width * dpr);
+  canvas.height = Math.round(rect.height * dpr);
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  draw();
+}
+
+function mapping() {
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+
+  const factor = Math.min(
+    width / imageWidth,
+    height / imageHeight
+  );
+
+  return {
+    x: (width - imageWidth * factor) / 2,
+    y: (height - imageHeight * factor) / 2,
+    factor
+  };
+}
+
+function point(event) {
+  const rect = canvas.getBoundingClientRect();
+  const map = mapping();
+
+  return {
+    x: (event.clientX - rect.left - map.x) / map.factor,
+    y: (event.clientY - rect.top - map.y) / map.factor
+  };
+}
+
+function drawSegment(a, b, color = "#34d399") {
+  const map = mapping();
+
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+
+  ctx.beginPath();
+  ctx.moveTo(
+    map.x + a.x * map.factor,
+    map.y + a.y * map.factor
+  );
+  ctx.lineTo(
+    map.x + b.x * map.factor,
+    map.y + b.y * map.factor
+  );
+  ctx.stroke();
+}
+
+function draw() {
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+
+  ctx.clearRect(0, 0, width, height);
+  ctx.fillStyle = "#020617";
+  ctx.fillRect(0, 0, width, height);
+
+  if (image) {
+    const map = mapping();
+
+    ctx.globalAlpha = Number($("opacity").value) / 100;
+
+    ctx.drawImage(
+      image,
+      map.x,
+      map.y,
+      imageWidth * map.factor,
+      imageHeight * map.factor
+    );
+
+    ctx.globalAlpha = 1;
+  }
+
+  for (const segment of segments) {
+    drawSegment(segment.a, segment.b);
+  }
+
+  if (pending && cursor) {
+    drawSegment(
+      pending,
+      cursor,
+      mode === "calibrate" ? "#fbbf24" : "#7dd3fc"
+    );
+  }
+}
+
+function resetDrawing() {
+  segments = [];
+  pending = null;
+  cursor = null;
+  scale = 1;
+  calibrated = false;
+
+  $("scaleInfo").textContent = "Scale not calibrated.";
+  draw();
+}
+
+function loadImage(source, description) {
+  image = source;
+  imageWidth = source.width;
+  imageHeight = source.height;
+
+  resetDrawing();
+  resizeCanvas();
+
+  status(description + " loaded. Calibrate a known dimension.");
+}
+
+async function renderPdfPage(pageNumber) {
+  try {
+    status("Rendering PDF page " + pageNumber + "...");
+
+    const page = await pdfDocument.getPage(pageNumber);
+
+    const viewport = page.getViewport({ scale: 2 });
+
+    const offscreen = document.createElement("canvas");
+
+    offscreen.width = Math.ceil(viewport.width);
+    offscreen.height = Math.ceil(viewport.height);
+
+    await page.render({
+      canvasContext: offscreen.getContext("2d"),
+      viewport
+    }).promise;
+
+    loadImage(offscreen, "PDF page " + pageNumber);
+
+  } catch (error) {
+    status("PDF rendering failed: " + error.message);
+  }
+}
+
+$("pageSelect").addEventListener("change", event => {
+  if (segments.length &&
+      !confirm("Changing pages clears the current tracing. Continue?")) {
+    return;
+  }
+
+  renderPdfPage(Number(event.target.value));
+});
+
+$("upload").addEventListener("change", async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+
+  const isPdf =
+    file.type === "application/pdf" ||
+    file.name.toLowerCase().endsWith(".pdf");
+
+  if (isPdf) {
+    if (!window.pdfjsLib) {
+      status("PDF.js could not load. Check your internet connection.");
+      return;
+    }
+
+    try {
+      status("Reading PDF...");
+
+      pdfjsLib.GlobalWorkerOptions.workerSrc =
+        "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+      const bytes = new Uint8Array(await file.arrayBuffer());
+
+      pdfDocument = await pdfjsLib.getDocument({
+        data: bytes
+      }).promise;
+
+      const selector = $("pageSelect");
+      selector.replaceChildren();
+
+      for (let i = 1; i <= pdfDocument.numPages; i++) {
+        const option = document.createElement("option");
+        option.value = i;
+        option.textContent = "Page " + i;
+        selector.appendChild(option);
+      }
+
+      $("pdfOptions").hidden = false;
+      await renderPdfPage(1);
+
+    } catch (error) {
+      status("Unable to open PDF: " + error.message);
+    }
+
+    return;
+  }
+
+  if (!file.type.startsWith("image/")) {
+    status("Please upload a PDF or supported image.");
+    return;
+  }
+
+  pdfDocument = null;
+  $("pdfOptions").hidden = true;
+
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+
+  img.onload = () => {
+    loadImage(img, "Image");
+    URL.revokeObjectURL(url);
+  };
+
+  img.onerror = () => {
+    URL.revokeObjectURL(url);
+    status("Unable to read image.");
+  };
+
+  img.src = url;
+});
+
+function setMode(newMode) {
+  mode = newMode;
+  pending = null;
+
+  ["lineBtn", "polyBtn", "calBtn"].forEach(id => {
+    $(id).classList.remove("active");
+  });
+
+  const active = {
+    line: "lineBtn",
+    polyline: "polyBtn",
+    calibrate: "calBtn"
+  };
+
+  $(active[newMode]).classList.add("active");
+  draw();
+
+  status("Selected tool: " + newMode);
+}
+
+$("lineBtn").onclick = () => setMode("line");
+$("polyBtn").onclick = () => setMode("polyline");
+$("calBtn").onclick = () => setMode("calibrate");
+
+$("finishBtn").onclick = () => {
+  pending = null;
+  draw();
+  status("Current drawing sequence finished.");
+};
+
+canvas.addEventListener("pointermove", event => {
+  cursor = point(event);
+  draw();
+});
+
+canvas.addEventListener("pointerleave", () => {
+  cursor = null;
+  draw();
+});
+
+canvas.addEventListener("pointerdown", event => {
+  if (event.button !== 0) return;
+
+  const current = point(event);
+
+  if (!pending) {
+    pending = current;
+    status("Select the next point.");
+    draw();
+    return;
+  }
+
+  const length = Math.hypot(
+    current.x - pending.x,
+    current.y - pending.y
+  );
+
+  if (length < 0.001) return;
+
+  if (mode === "calibrate") {
+    const known = Number($("distance").value);
+
+    if (!Number.isFinite(known) || known <= 0) {
+      status("Enter a positive known dimension.");
+      return;
+    }
+
+    scale = known / length;
+    calibrated = true;
+    pending = null;
+
+    $("scaleInfo").textContent =
+      "1 image pixel = " + scale.toPrecision(6) +
+      " drawing units.";
+
+    status("Scale calibrated successfully.");
+
+  } else {
+    segments.push({
+      a: pending,
+      b: current
+    });
+
+    pending = mode === "polyline" ? current : null;
+
+    status(segments.length + " CAD segments traced.");
+  }
+
+  draw();
+});
+
+$("opacity").addEventListener("input", draw);
+
+$("undoBtn").onclick = () => {
+  if (pending) {
+    pending = null;
+  } else {
+    segments.pop();
+  }
+
+  draw();
+  status(segments.length + " segments remaining.");
+};
+
+$("clearBtn").onclick = () => {
+  if (segments.length && !confirm("Clear all traced geometry?")) {
+    return;
+  }
+
+  segments = [];
+  pending = null;
+  draw();
+  status("Tracing cleared.");
+};
+
+function dxfPair(code, value) {
+  return code + "\n" + value + "\n";
+}
+
+$("exportBtn").onclick = () => {
+  if (!segments.length) {
+    status("Trace at least one line before exporting.");
+    return;
+  }
+
+  let dxf = "";
+
+  dxf += dxfPair(0, "SECTION");
+  dxf += dxfPair(2, "HEADER");
+  dxf += dxfPair(9, "$ACADVER");
+  dxf += dxfPair(1, "AC1009");
+  dxf += dxfPair(0, "ENDSEC");
+
+  dxf += dxfPair(0, "SECTION");
+  dxf += dxfPair(2, "TABLES");
+  dxf += dxfPair(0, "TABLE");
+  dxf += dxfPair(2, "LAYER");
+  dxf += dxfPair(70, 1);
+  dxf += dxfPair(0, "LAYER");
+  dxf += dxfPair(2, "TRACE");
+  dxf += dxfPair(70, 0);
+  dxf += dxfPair(62, 3);
+  dxf += dxfPair(6, "CONTINUOUS");
+  dxf += dxfPair(0, "ENDTAB");
+  dxf += dxfPair(0, "ENDSEC");
+
+  dxf += dxfPair(0, "SECTION");
+  dxf += dxfPair(2, "ENTITIES");
+
+  for (const segment of segments) {
+    dxf += dxfPair(0, "LINE");
+    dxf += dxfPair(8, "TRACE");
+
+    dxf += dxfPair(10, (segment.a.x * scale).toFixed(6));
+    dxf += dxfPair(20,
+      ((imageHeight - segment.a.y) * scale).toFixed(6));
+    dxf += dxfPair(30, 0);
+
+    dxf += dxfPair(11, (segment.b.x * scale).toFixed(6));
+    dxf += dxfPair(21,
+      ((imageHeight - segment.b.y) * scale).toFixed(6));
+    dxf += dxfPair(31, 0);
+  }
+
+  dxf += dxfPair(0, "ENDSEC");
+  dxf += dxfPair(0, "EOF");
+
+  const blob = new Blob([dxf], {
+    type: "application/dxf"
+  });
+
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+
+  link.href = url;
+  link.download = "TimberSpace_Trace.dxf";
+
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+  status(
+    "DXF downloaded with " + segments.length +
+    " editable lines." +
+    (calibrated ? "" : " Warning: scale is not calibrated.")
+  );
+};
+
+window.addEventListener("resize", resizeCanvas);
+resizeCanvas();
+
+</script>
+</body>
+</html>
