@@ -2,313 +2,157 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>TimberSpace SmartCAD</title>
-
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-
 <style>
-* { box-sizing: border-box; }
-
-body {
-  margin: 0;
-  background: #0b1220;
-  color: #e2e8f0;
-  font-family: Arial, sans-serif;
-}
-
-header {
-  background: #17253a;
-  padding: 18px;
-  border-bottom: 2px solid #38bdf8;
-}
-
-h1 {
-  color: #38bdf8;
-  margin: 0 0 8px;
-}
-
-header p {
-  margin: 0;
-  color: #94a3b8;
-}
-
-.layout {
-  display: grid;
-  grid-template-columns: 270px minmax(0, 1fr) 230px;
-  gap: 12px;
-  padding: 12px;
-}
-
-.panel {
-  background: #17253a;
-  border: 1px solid #334155;
-  padding: 15px;
-  border-radius: 10px;
-}
-
-h3 { margin-top: 0; }
-
-label {
-  display: block;
-  margin: 12px 0 5px;
-}
-
-input, select {
-  width: 100%;
-  padding: 8px;
-  background: #0b1728;
-  border: 1px solid #475569;
-  border-radius: 6px;
-  color: white;
-}
-
-button {
-  padding: 10px;
-  margin: 4px 2px;
-  background: #0369a1;
-  border: none;
-  border-radius: 6px;
-  color: white;
-  cursor: pointer;
-}
-
-button:hover { background: #0284c7; }
-
-button.active { background: #059669; }
-
-.primary {
-  background: #0d9488;
-  font-weight: bold;
-}
-
-.canvasbox {
-  height: 72vh;
-  min-height: 400px;
-  background: #020617;
-  border: 1px solid #475569;
-  border-radius: 10px;
-  overflow: hidden;
-}
-
-canvas {
-  width: 100%;
-  height: 100%;
-  display: block;
-  cursor: crosshair;
-  touch-action: none;
-}
-
-#status {
-  color: #7dd3fc;
-  padding: 12px 0;
-}
-
-small {
-  color: #94a3b8;
-  display: block;
-  line-height: 1.5;
-  margin-top: 12px;
-}
-
-hr {
-  border: 0;
-  border-top: 1px solid #334155;
-  margin: 18px 0;
-}
-
-@media (max-width: 900px) {
-  .layout { grid-template-columns: 1fr; }
-  .canvasbox { height: 55vh; }
-}
+*{box-sizing:border-box}
+body{margin:0;background:#0b1220;color:#e2e8f0;font:14px Arial,sans-serif}
+header{background:#17253a;padding:18px;border-bottom:2px solid #38bdf8}
+h1{color:#38bdf8;margin:0 0 8px}
+header p{margin:0;color:#94a3b8}
+.layout{display:grid;grid-template-columns:270px minmax(0,1fr) 235px;gap:12px;padding:12px}
+.panel{background:#17253a;border:1px solid #334155;padding:15px;border-radius:10px}
+h3{margin-top:0}
+label{display:block;margin:12px 0 5px}
+input,select{width:100%;padding:8px;background:#0b1728;border:1px solid #475569;border-radius:6px;color:white}
+button{padding:10px;margin:4px 2px;background:#0369a1;border:0;border-radius:6px;color:white;cursor:pointer}
+button:hover{background:#0284c7}
+button.active{background:#059669}
+button.primary{background:#0d9488;font-weight:bold}
+.canvasbox{height:72vh;min-height:400px;background:#020617;border:1px solid #475569;border-radius:10px;overflow:hidden}
+canvas{width:100%;height:100%;display:block;cursor:crosshair;touch-action:none}
+#status{color:#7dd3fc;padding:12px 0}
+small{color:#94a3b8;display:block;line-height:1.5;margin-top:12px}
+hr{border:0;border-top:1px solid #334155;margin:18px 0}
+@media(max-width:900px){.layout{grid-template-columns:1fr}.canvasbox{height:55vh}}
 </style>
 </head>
-
 <body>
 
 <header>
-  <h1>TimberSpace SmartCAD</h1>
-  <p>PDF & Sketch to Editable CAD Drawing</p>
+<h1>TimberSpace SmartCAD</h1>
+<p>PDF & Sketch to Editable CAD Drawing</p>
 </header>
 
 <main class="layout">
 
-<!-- LEFT TOOLBAR -->
-
 <aside class="panel">
-
 <h3>1. Upload Drawing</h3>
-
-<input type="file" id="file"
- accept=".pdf,.png,.jpg,.jpeg,.webp">
+<input type="file" id="file" accept=".pdf,.png,.jpg,.jpeg,.webp">
 
 <div id="pdfControls" hidden>
-  <label>PDF Page</label>
-  <select id="page"></select>
+<label>PDF Page</label>
+<select id="page"></select>
 </div>
 
 <label>Sketch Opacity</label>
-<input type="range" id="opacity"
- min="0" max="100" value="60">
+<input type="range" id="opacity" min="0" max="100" value="60">
 
 <hr>
-
 <h3>2. Automatic Detection</h3>
-
 <label>Dark Pixel Threshold</label>
-<input type="range" id="threshold"
- min="40" max="230" value="150">
-
+<input type="range" id="threshold" min="40" max="230" value="150">
 <label>Minimum Line Length (pixels)</label>
-<input type="number" id="minLength"
- value="35" min="10">
-
-<button class="primary" id="analyze">
-  Analyze Drawing
-</button>
-
-<small>
-Detects candidate horizontal and vertical
-line segments from the uploaded sketch.
-</small>
+<input type="number" id="minLength" value="35" min="10">
+<button class="primary" id="analyze">Analyze Drawing</button>
+<small>Detects candidate horizontal and vertical line segments.</small>
 
 <hr>
-
 <h3>3. CAD Drawing Tools</h3>
-
-<button id="selectBtn" class="active">Select / Move</button>
-<button id="lineBtn">Line</button>
-<button id="polyBtn">Polyline</button>
-<button id="rectBtn">Rectangle</button>
-<button id="circleBtn">Circle</button>
-<button id="calBtn">Set Scale</button>
+<div id="tools">
+<button data-mode="select" class="active">Select / Move</button>
+<button data-mode="window">Window Select</button>
+<button data-mode="eraser">Eraser</button>
+<button data-mode="line">Line</button>
+<button data-mode="poly">Polyline</button>
+<button data-mode="rect">Rectangle</button>
+<button data-mode="circle">Circle</button>
+<button data-mode="calibrate">Set Scale</button>
+</div>
 
 <button id="finishBtn">Finish</button>
 <button id="undoBtn">Undo</button>
 <button id="deleteBtn">Delete Selected</button>
+<button id="deselectBtn">Deselect</button>
 
 <label>Known Dimension</label>
-<input type="number" id="known"
- value="120" min="0.0001" step="any">
+<input type="number" id="known" value="120" min="0.0001" step="any">
 
 <label>Drawing Units</label>
 <select id="units">
-  <option value="4">Millimeters</option>
-  <option value="1">Inches</option>
-  <option value="2">Feet</option>
-  <option value="6">Meters</option>
+<option value="4">Millimeters</option>
+<option value="1">Inches</option>
+<option value="2">Feet</option>
+<option value="6">Meters</option>
 </select>
-
 <p id="scaleInfo">Scale not calibrated.</p>
-
 </aside>
 
-<!-- MAIN DRAWING AREA -->
-
 <section>
-
-<div class="canvasbox">
-  <canvas id="canvas"></canvas>
-</div>
-
+<div class="canvasbox"><canvas id="canvas"></canvas></div>
 <div id="status" role="status" aria-live="polite">
 Upload a PDF or image to begin.
 </div>
-
 <small>
-Click Analyze Drawing to generate geometry.
-Select a line to move it, or drag its blue
-endpoints to adjust its shape.
+Use Eraser to click unwanted objects. Use Window Select to drag a box
+around multiple objects, then click Delete Selected. Use Select / Move
+to drag an entity or its blue endpoint handles.
 </small>
-
 </section>
 
-<!-- RIGHT TOOLBAR -->
-
 <aside class="panel">
-
 <h3>CAD Properties</h3>
-
 <p id="selectedInfo">Nothing selected</p>
-
 <label>CAD Layer</label>
-
 <select id="layer">
-  <option>GEOMETRY</option>
-  <option>WALLS</option>
-  <option>BEAMS</option>
-  <option>COLUMNS</option>
-  <option>FOOTINGS</option>
-  <option>GRID</option>
+<option>GEOMETRY</option>
+<option>WALLS</option>
+<option>BEAMS</option>
+<option>COLUMNS</option>
+<option>FOOTINGS</option>
+<option>GRID</option>
 </select>
-
 <button id="applyLayer">Apply Layer</button>
 
 <hr>
-
 <h3>Export Drawing</h3>
-
 <p id="count">0 entities</p>
-
-<button class="primary" id="exportBtn">
-  Download DXF
-</button>
-
+<button class="primary" id="exportBtn">Download DXF</button>
 <button id="saveBtn">Save Project</button>
 <button id="openBtn">Open Project</button>
-
-<input type="file" id="projectFile"
- accept=".json" hidden>
+<input type="file" id="projectFile" accept=".json" hidden>
 
 <small>
-DXF files can be opened in AutoCAD
-and saved as DWG.
-
-Direct native DWG export will require
-a separate conversion service.
+Open the DXF in AutoCAD and use Save As to create a DWG.
+Native DWG export requires a separate conversion service.
 </small>
 
 <hr>
-
 <h3>Important</h3>
-
 <small>
-Automatic detection is preliminary.
-Check dimensions and geometry before
-using the drawing for structural work.
-
-Project files save geometry, not the
-original background PDF or image.
+Automatic detection is preliminary. Verify dimensions and geometry
+before structural use. Saved JSON projects contain geometry but not
+the original PDF or image.
 </small>
-
 </aside>
-
 </main>
 
 <script>
 "use strict";
 
 const $ = id => document.getElementById(id);
-
 const canvas = $("canvas");
 const ctx = canvas.getContext("2d");
 
-let image = null;
-let pdfDocument = null;
-
-let W = 1000;
-let H = 700;
-
+let image = null, pdfDocument = null;
+let W = 1000, H = 700;
 let entities = [];
-let selected = -1;
-
+let selected = new Set();
 let mode = "select";
-let start = null;
-let hover = null;
-let dragging = null;
-
-let scale = 1;
-let calibrated = false;
+let start = null, hover = null, dragging = null;
+let windowStart = null, windowEnd = null;
+let scale = 1, calibrated = false;
 let history = [];
 
 function status(text) {
@@ -323,357 +167,263 @@ function saveHistory() {
 function resize() {
   const r = canvas.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
-
   canvas.width = Math.round(r.width * dpr);
   canvas.height = Math.round(r.height * dpr);
-
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.setTransform(dpr,0,0,dpr,0,0);
   draw();
 }
 
 function mapping() {
-  const f = Math.min(
-    canvas.clientWidth / W,
-    canvas.clientHeight / H
-  );
-
+  const f = Math.min(canvas.clientWidth/W,canvas.clientHeight/H);
   return {
     f,
-    x: (canvas.clientWidth - W * f) / 2,
-    y: (canvas.clientHeight - H * f) / 2
+    x:(canvas.clientWidth-W*f)/2,
+    y:(canvas.clientHeight-H*f)/2
   };
 }
 
 function screenPoint(p) {
   const m = mapping();
-
-  return {
-    x: m.x + p.x * m.f,
-    y: m.y + p.y * m.f
-  };
+  return {x:m.x+p.x*m.f,y:m.y+p.y*m.f};
 }
 
 function imagePoint(event) {
   const r = canvas.getBoundingClientRect();
   const m = mapping();
-
   return {
-    x: (event.clientX - r.left - m.x) / m.f,
-    y: (event.clientY - r.top - m.y) / m.f
+    x:(event.clientX-r.left-m.x)/m.f,
+    y:(event.clientY-r.top-m.y)/m.f
   };
 }
 
 function drawEntity(e) {
-  const a = screenPoint(e.a);
-  const b = screenPoint(e.b);
-
+  const a = screenPoint(e.a), b = screenPoint(e.b);
   ctx.beginPath();
 
-  if (e.type === "line") {
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
+  if(e.type === "line") {
+    ctx.moveTo(a.x,a.y);
+    ctx.lineTo(b.x,b.y);
+  } else if(e.type === "rect") {
+    ctx.rect(Math.min(a.x,b.x),Math.min(a.y,b.y),
+      Math.abs(b.x-a.x),Math.abs(b.y-a.y));
+  } else if(e.type === "circle") {
+    ctx.arc(a.x,a.y,Math.hypot(b.x-a.x,b.y-a.y),0,Math.PI*2);
   }
-
-  if (e.type === "rect") {
-    ctx.rect(
-      Math.min(a.x, b.x),
-      Math.min(a.y, b.y),
-      Math.abs(b.x - a.x),
-      Math.abs(b.y - a.y)
-    );
-  }
-
-  if (e.type === "circle") {
-    const radius = Math.hypot(
-      b.x - a.x,
-      b.y - a.y
-    );
-
-    ctx.arc(a.x, a.y, radius, 0, Math.PI * 2);
-  }
-
   ctx.stroke();
 }
 
 function draw() {
-  ctx.clearRect(
-    0, 0,
-    canvas.clientWidth,
-    canvas.clientHeight
-  );
-
+  ctx.clearRect(0,0,canvas.clientWidth,canvas.clientHeight);
   ctx.fillStyle = "#020617";
-  ctx.fillRect(
-    0, 0,
-    canvas.clientWidth,
-    canvas.clientHeight
-  );
+  ctx.fillRect(0,0,canvas.clientWidth,canvas.clientHeight);
 
-  if (image) {
+  if(image) {
     const m = mapping();
-
-    ctx.globalAlpha =
-      Number($("opacity").value) / 100;
-
-    ctx.drawImage(
-      image,
-      m.x, m.y,
-      W * m.f,
-      H * m.f
-    );
-
+    ctx.globalAlpha = Number($("opacity").value)/100;
+    ctx.drawImage(image,m.x,m.y,W*m.f,H*m.f);
     ctx.globalAlpha = 1;
   }
 
-  entities.forEach((e, i) => {
-    ctx.strokeStyle =
-      i === selected ? "#fbbf24" :
+  entities.forEach((e,i)=>{
+    ctx.strokeStyle = selected.has(i) ? "#fbbf24" :
       e.auto ? "#34d399" : "#67e8f9";
-
-    ctx.lineWidth = i === selected ? 3 : 2;
+    ctx.lineWidth = selected.has(i) ? 3 : 2;
     drawEntity(e);
   });
 
-  if (selected >= 0 && entities[selected]) {
-    const e = entities[selected];
-
-    for (const p of [e.a, e.b]) {
+  if(selected.size === 1) {
+    const e = entities[[...selected][0]];
+    if(e) for(const p of [e.a,e.b]) {
       const s = screenPoint(p);
       ctx.fillStyle = "#38bdf8";
-      ctx.fillRect(s.x - 5, s.y - 5, 10, 10);
+      ctx.fillRect(s.x-5,s.y-5,10,10);
     }
   }
 
-  if (start && hover) {
+  if(start && hover) {
     ctx.strokeStyle = "#f59e0b";
     ctx.lineWidth = 2;
-
     drawEntity({
-      type: mode === "rect" ? "rect" :
-            mode === "circle" ? "circle" : "line",
-      a: start,
-      b: hover
+      type:mode==="rect"?"rect":mode==="circle"?"circle":"line",
+      a:start,b:hover
     });
   }
 
-  $("count").textContent =
-    entities.length + " editable entities";
+  if(windowStart && windowEnd) {
+    const a=screenPoint(windowStart),b=screenPoint(windowEnd);
+    const x=Math.min(a.x,b.x),y=Math.min(a.y,b.y);
+    const w=Math.abs(a.x-b.x),h=Math.abs(a.y-b.y);
+    ctx.save();
+    ctx.fillStyle="rgba(56,189,248,.15)";
+    ctx.strokeStyle="#38bdf8";
+    ctx.setLineDash([6,4]);
+    ctx.fillRect(x,y,w,h);
+    ctx.strokeRect(x,y,w,h);
+    ctx.restore();
+  }
+
+  $("count").textContent=entities.length+" editable entities";
+}
+
+function updateSelection() {
+  $("selectedInfo").textContent=selected.size+
+    " selected / "+entities.length+" total";
+
+  if(selected.size===1) {
+    const e=entities[[...selected][0]];
+    if(e) $("layer").value=e.layer||"GEOMETRY";
+  }
+  draw();
 }
 
 function resetDrawing(source) {
-  image = source;
-  W = source.width;
-  H = source.height;
-
-  entities = [];
-  selected = -1;
-  start = null;
-  scale = 1;
-  calibrated = false;
-  history = [];
-
-  $("scaleInfo").textContent =
-    "Scale not calibrated.";
-
-  updateSelection();
+  image=source;
+  W=source.width;
+  H=source.height;
+  entities=[];
+  selected.clear();
+  start=null;
+  scale=1;
+  calibrated=false;
+  history=[];
+  $("scaleInfo").textContent="Scale not calibrated.";
   resize();
+  updateSelection();
 }
-
-// PDF SUPPORT
 
 async function renderPdfPage(number) {
   try {
     status("Rendering PDF page...");
-
-    const page = await pdfDocument.getPage(number);
-    const viewport = page.getViewport({ scale: 2 });
-
-    const offscreen = document.createElement("canvas");
-
-    offscreen.width = Math.ceil(viewport.width);
-    offscreen.height = Math.ceil(viewport.height);
-
+    const page=await pdfDocument.getPage(number);
+    const viewport=page.getViewport({scale:2});
+    const offscreen=document.createElement("canvas");
+    offscreen.width=Math.ceil(viewport.width);
+    offscreen.height=Math.ceil(viewport.height);
     await page.render({
-      canvasContext: offscreen.getContext("2d"),
-      viewport
+      canvasContext:offscreen.getContext("2d"),viewport
     }).promise;
-
     resetDrawing(offscreen);
-
     status("PDF page loaded. Click Analyze Drawing.");
-
-  } catch (error) {
-    status("PDF error: " + error.message);
+  } catch(error) {
+    status("PDF error: "+error.message);
   }
 }
 
-$("page").addEventListener("change", event => {
-  if (entities.length &&
-      !confirm("Changing pages clears the current drawing. Continue?")) {
-    return;
-  }
-
+$("page").onchange=event=>{
+  if(entities.length && !confirm(
+    "Changing pages clears the current drawing. Continue?"
+  )) return;
   renderPdfPage(Number(event.target.value));
-});
+};
 
-$("file").addEventListener("change", async event => {
-  const file = event.target.files[0];
-  if (!file) return;
+$("file").onchange=async event=>{
+  const file=event.target.files[0];
+  if(!file) return;
 
-  const isPdf =
-    file.type === "application/pdf" ||
-    file.name.toLowerCase().endsWith(".pdf");
-
-  if (isPdf) {
-    if (!window.pdfjsLib) {
-      status("PDF library unavailable. Check internet connection.");
+  if(file.type==="application/pdf" ||
+     file.name.toLowerCase().endsWith(".pdf")) {
+    if(!window.pdfjsLib) {
+      status("PDF library unavailable. Check your connection.");
       return;
     }
-
     try {
-      pdfjsLib.GlobalWorkerOptions.workerSrc =
+      pdfjsLib.GlobalWorkerOptions.workerSrc=
         "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
-
-      pdfDocument = await pdfjsLib.getDocument({
-        data: new Uint8Array(await file.arrayBuffer())
+      pdfDocument=await pdfjsLib.getDocument({
+        data:new Uint8Array(await file.arrayBuffer())
       }).promise;
-
-      const selector = $("page");
+      const selector=$("page");
       selector.replaceChildren();
-
-      for (let i = 1; i <= pdfDocument.numPages; i++) {
-        selector.add(new Option("Page " + i, i));
-      }
-
-      $("pdfControls").hidden = false;
+      for(let i=1;i<=pdfDocument.numPages;i++)
+        selector.add(new Option("Page "+i,i));
+      $("pdfControls").hidden=false;
       await renderPdfPage(1);
-
-    } catch (error) {
-      status("Cannot open PDF: " + error.message);
+    } catch(error) {
+      status("Cannot open PDF: "+error.message);
     }
-
     return;
   }
 
-  if (!file.type.startsWith("image/")) {
+  if(!file.type.startsWith("image/")) {
     status("Select a PDF or image.");
     return;
   }
 
-  pdfDocument = null;
-  $("pdfControls").hidden = true;
-
-  const url = URL.createObjectURL(file);
-  const img = new Image();
-
-  img.onload = () => {
+  pdfDocument=null;
+  $("pdfControls").hidden=true;
+  const url=URL.createObjectURL(file);
+  const img=new Image();
+  img.onload=()=>{
     resetDrawing(img);
     URL.revokeObjectURL(url);
     status("Image loaded. Click Analyze Drawing.");
   };
-
-  img.onerror = () => {
+  img.onerror=()=>{
     URL.revokeObjectURL(url);
     status("Could not open image.");
   };
+  img.src=url;
+};
 
-  img.src = url;
-});
-
-// AUTOMATIC GEOMETRY DETECTION
-
-$("analyze").onclick = () => {
-  if (!image) {
+// BASIC AUTOMATIC LINE DETECTION
+$("analyze").onclick=()=>{
+  if(!image) {
     status("Upload a drawing first.");
     return;
   }
 
   status("Analyzing drawing...");
-
-  setTimeout(() => {
+  setTimeout(()=>{
     try {
-      const ratio = Math.min(
-        1, 1200 / Math.max(W, H)
-      );
+      const ratio=Math.min(1,1200/Math.max(W,H));
+      const w=Math.max(1,Math.round(W*ratio));
+      const h=Math.max(1,Math.round(H*ratio));
+      const offscreen=document.createElement("canvas");
+      offscreen.width=w;
+      offscreen.height=h;
+      const c=offscreen.getContext("2d",{willReadFrequently:true});
+      c.fillStyle="white";
+      c.fillRect(0,0,w,h);
+      c.drawImage(image,0,0,w,h);
+      const pixels=c.getImageData(0,0,w,h).data;
+      const mask=new Uint8Array(w*h);
+      const threshold=Number($("threshold").value);
 
-      const w = Math.round(W * ratio);
-      const h = Math.round(H * ratio);
-
-      const offscreen = document.createElement("canvas");
-      offscreen.width = w;
-      offscreen.height = h;
-
-      const c = offscreen.getContext("2d", {
-        willReadFrequently: true
-      });
-
-      c.fillStyle = "white";
-      c.fillRect(0, 0, w, h);
-      c.drawImage(image, 0, 0, w, h);
-
-      const pixels = c.getImageData(0, 0, w, h).data;
-      const mask = new Uint8Array(w * h);
-      const threshold = Number($("threshold").value);
-
-      for (let i = 0; i < mask.length; i++) {
-        const j = i * 4;
-
-        const brightness =
-          pixels[j] * 0.2126 +
-          pixels[j + 1] * 0.7152 +
-          pixels[j + 2] * 0.0722;
-
-        mask[i] = brightness < threshold ? 1 : 0;
+      for(let i=0;i<mask.length;i++) {
+        const j=i*4;
+        const brightness=pixels[j]*.2126+
+          pixels[j+1]*.7152+pixels[j+2]*.0722;
+        mask[i]=brightness<threshold?1:0;
       }
 
-      const minLength = Math.max(
-        10,
-        Number($("minLength").value) || 35
-      ) * ratio;
-
-      const found = [];
+      const minLength=Math.max(
+        10,Number($("minLength").value)||35
+      )*ratio;
+      const found=[];
 
       function scan(horizontal) {
-        const outer = horizontal ? h : w;
-        const inner = horizontal ? w : h;
+        const outer=horizontal?h:w;
+        const inner=horizontal?w:h;
+        for(let row=0;row<outer;row++) {
+          let beginning=-1;
+          for(let t=0;t<=inner;t++) {
+            const index=horizontal?row*w+t:t*w+row;
+            const dark=t<inner&&mask[index]===1;
 
-        for (let row = 0; row < outer; row++) {
-          let beginning = -1;
-
-          for (let t = 0; t <= inner; t++) {
-            const index = horizontal
-              ? row * w + t
-              : t * w + row;
-
-            const dark =
-              t < inner && mask[index] === 1;
-
-            if (dark && beginning < 0) {
-              beginning = t;
-            }
-
-            if (!dark && beginning >= 0) {
-              const length = t - beginning;
-
-              if (length >= minLength) {
-                const a = horizontal
-                  ? { x: beginning / ratio, y: row / ratio }
-                  : { x: row / ratio, y: beginning / ratio };
-
-                const b = horizontal
-                  ? { x: (t - 1) / ratio, y: row / ratio }
-                  : { x: row / ratio, y: (t - 1) / ratio };
-
+            if(dark&&beginning<0) beginning=t;
+            if(!dark&&beginning>=0) {
+              if(t-beginning>=minLength) {
+                const a=horizontal?
+                  {x:beginning/ratio,y:row/ratio}:
+                  {x:row/ratio,y:beginning/ratio};
+                const b=horizontal?
+                  {x:(t-1)/ratio,y:row/ratio}:
+                  {x:row/ratio,y:(t-1)/ratio};
                 found.push({
-                  type: "line",
-                  a,
-                  b,
-                  layer: "GEOMETRY",
-                  auto: true
+                  type:"line",a,b,layer:"GEOMETRY",auto:true
                 });
               }
-
-              beginning = -1;
+              beginning=-1;
             }
           }
         }
@@ -681,512 +431,446 @@ $("analyze").onclick = () => {
 
       scan(true);
       scan(false);
-
       saveHistory();
-
-      // Limit candidate count for browser performance.
-      entities = found.slice(0, 2500);
-      selected = -1;
-
+      entities=found.slice(0,2500);
+      selected.clear();
       updateSelection();
-
-      status(
-        "Detected " + entities.length +
-        " candidate line segments. Review and correct them."
-      );
-
-    } catch (error) {
-      status("Detection failed: " + error.message);
+      status("Detected "+entities.length+
+        " candidate lines. Use Eraser or Window Select to clean up.");
+    } catch(error) {
+      status("Detection failed: "+error.message);
     }
-  }, 30);
+  },30);
 };
 
-// CAD EDITING TOOLS
-
 function setMode(newMode) {
-  mode = newMode;
-  start = null;
-
-  const buttons = {
-    select: "selectBtn",
-    line: "lineBtn",
-    poly: "polyBtn",
-    rect: "rectBtn",
-    circle: "circleBtn",
-    calibrate: "calBtn"
-  };
-
-  Object.values(buttons).forEach(id => {
-    $(id).classList.remove("active");
+  mode=newMode;
+  start=null;
+  windowStart=null;
+  windowEnd=null;
+  document.querySelectorAll("[data-mode]").forEach(button=>{
+    button.classList.toggle(
+      "active",button.dataset.mode===newMode
+    );
   });
-
-  $(buttons[newMode]).classList.add("active");
-  status("Tool selected: " + newMode);
+  status("Tool selected: "+newMode);
   draw();
 }
 
-$("selectBtn").onclick = () => setMode("select");
-$("lineBtn").onclick = () => setMode("line");
-$("polyBtn").onclick = () => setMode("poly");
-$("rectBtn").onclick = () => setMode("rect");
-$("circleBtn").onclick = () => setMode("circle");
-$("calBtn").onclick = () => setMode("calibrate");
+document.querySelectorAll("[data-mode]").forEach(button=>{
+  button.onclick=()=>setMode(button.dataset.mode);
+});
 
-function lineDistance(p, a, b) {
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-
-  const lengthSquared = dx * dx + dy * dy || 1;
-
-  const t = Math.max(0, Math.min(1,
-    ((p.x - a.x) * dx + (p.y - a.y) * dy) /
-    lengthSquared
+function lineDistance(p,a,b) {
+  const dx=b.x-a.x,dy=b.y-a.y;
+  const lengthSquared=dx*dx+dy*dy||1;
+  const t=Math.max(0,Math.min(1,
+    ((p.x-a.x)*dx+(p.y-a.y)*dy)/lengthSquared
   ));
-
   return Math.hypot(
-    p.x - a.x - t * dx,
-    p.y - a.y - t * dy
+    p.x-a.x-t*dx,p.y-a.y-t*dy
   );
 }
 
-function hitTest(p, e) {
-  const tolerance = 10 / mapping().f;
+function hitTest(p,e) {
+  const tolerance=10/mapping().f;
+  if(e.type==="line")
+    return lineDistance(p,e.a,e.b)<tolerance;
 
-  if (e.type === "line") {
-    return lineDistance(p, e.a, e.b) < tolerance;
-  }
-
-  if (e.type === "circle") {
-    const radius = Math.hypot(
-      e.b.x - e.a.x,
-      e.b.y - e.a.y
+  if(e.type==="circle") {
+    const radius=Math.hypot(
+      e.b.x-e.a.x,e.b.y-e.a.y
     );
-
     return Math.abs(
-      Math.hypot(p.x - e.a.x, p.y - e.a.y) - radius
-    ) < tolerance;
+      Math.hypot(p.x-e.a.x,p.y-e.a.y)-radius
+    )<tolerance;
   }
 
-  if (e.type === "rect") {
-    const a = e.a;
-    const b = e.b;
-
-    const corners = [
-      { x: a.x, y: a.y },
-      { x: b.x, y: a.y },
-      { x: b.x, y: b.y },
-      { x: a.x, y: b.y }
+  if(e.type==="rect") {
+    const a=e.a,b=e.b;
+    const corners=[
+      {x:a.x,y:a.y},{x:b.x,y:a.y},
+      {x:b.x,y:b.y},{x:a.x,y:b.y}
     ];
-
-    for (let i = 0; i < 4; i++) {
-      if (lineDistance(
-        p, corners[i], corners[(i + 1) % 4]
-      ) < tolerance) return true;
+    for(let i=0;i<4;i++) {
+      if(lineDistance(
+        p,corners[i],corners[(i+1)%4]
+      )<tolerance) return true;
     }
   }
-
   return false;
 }
 
-function updateSelection() {
-  const e = entities[selected];
+function selectWindow(a,b) {
+  const x1=Math.min(a.x,b.x),x2=Math.max(a.x,b.x);
+  const y1=Math.min(a.y,b.y),y2=Math.max(a.y,b.y);
+  selected.clear();
 
-  $("selectedInfo").textContent = e
-    ? e.type.toUpperCase() + (e.auto ? " (Detected)" : "")
-    : "Nothing selected";
+  entities.forEach((e,i)=>{
+    let bounds;
+    if(e.type==="circle") {
+      const r=Math.hypot(
+        e.b.x-e.a.x,e.b.y-e.a.y
+      );
+      bounds={
+        x1:e.a.x-r,x2:e.a.x+r,
+        y1:e.a.y-r,y2:e.a.y+r
+      };
+    } else {
+      bounds={
+        x1:Math.min(e.a.x,e.b.x),
+        x2:Math.max(e.a.x,e.b.x),
+        y1:Math.min(e.a.y,e.b.y),
+        y2:Math.max(e.a.y,e.b.y)
+      };
+    }
+    if(bounds.x1>=x1&&bounds.x2<=x2&&
+       bounds.y1>=y1&&bounds.y2<=y2)
+      selected.add(i);
+  });
 
-  if (e) {
-    $("layer").value = e.layer || "GEOMETRY";
-  }
-
-  draw();
+  updateSelection();
+  status(selected.size+" objects selected.");
 }
 
-canvas.addEventListener("pointerdown", event => {
-  if (event.button !== 0) return;
+canvas.addEventListener("pointerdown",event=>{
+  if(event.button!==0) return;
+  const p=imagePoint(event);
 
-  const p = imagePoint(event);
-
-  if (mode === "select") {
-    selected = -1;
-
-    for (let i = entities.length - 1; i >= 0; i--) {
-      if (hitTest(p, entities[i])) {
-        selected = i;
-        break;
-      }
-    }
-
-    updateSelection();
-
-    if (selected >= 0) {
-      saveHistory();
-
-      const e = entities[selected];
-      const tolerance = 10 / mapping().f;
-
-      let handle = "all";
-
-      if (Math.hypot(
-        p.x - e.a.x, p.y - e.a.y
-      ) < tolerance) {
-        handle = "a";
-      } else if (Math.hypot(
-        p.x - e.b.x, p.y - e.b.y
-      ) < tolerance) {
-        handle = "b";
-      }
-
-      dragging = { last: p, handle };
-      canvas.setPointerCapture(event.pointerId);
-    }
-
-    return;
-  }
-
-  if (!start) {
-    start = p;
+  if(mode==="window") {
+    windowStart=p;
+    windowEnd=p;
+    canvas.setPointerCapture(event.pointerId);
     draw();
     return;
   }
 
-  const length = Math.hypot(
-    p.x - start.x,
-    p.y - start.y
+  if(mode==="eraser") {
+    for(let i=entities.length-1;i>=0;i--) {
+      if(hitTest(p,entities[i])) {
+        saveHistory();
+        entities.splice(i,1);
+        selected.clear();
+        updateSelection();
+        status("Object erased. Click another to erase.");
+        return;
+      }
+    }
+    status("No CAD object found at that point.");
+    return;
+  }
+
+  if(mode==="select") {
+    selected.clear();
+    for(let i=entities.length-1;i>=0;i--) {
+      if(hitTest(p,entities[i])) {
+        selected.add(i);
+        break;
+      }
+    }
+    updateSelection();
+
+    if(selected.size===1) {
+      saveHistory();
+      const index=[...selected][0];
+      const e=entities[index];
+      const tolerance=10/mapping().f;
+      let handle="all";
+
+      if(Math.hypot(p.x-e.a.x,p.y-e.a.y)<tolerance)
+        handle="a";
+      else if(Math.hypot(p.x-e.b.x,p.y-e.b.y)<tolerance)
+        handle="b";
+
+      dragging={last:p,handle,index};
+      canvas.setPointerCapture(event.pointerId);
+    }
+    return;
+  }
+
+  if(!start) {
+    start=p;
+    draw();
+    return;
+  }
+
+  const length=Math.hypot(
+    p.x-start.x,p.y-start.y
   );
+  if(length<1) return;
 
-  if (length < 1) return;
-
-  if (mode === "calibrate") {
-    const known = Number($("known").value);
-
-    if (!Number.isFinite(known) || known <= 0) {
+  if(mode==="calibrate") {
+    const known=Number($("known").value);
+    if(!Number.isFinite(known)||known<=0) {
       status("Enter a positive known dimension.");
       return;
     }
-
-    scale = known / length;
-    calibrated = true;
-    start = null;
-
-    $("scaleInfo").textContent =
-      "1 image pixel = " +
-      scale.toPrecision(6) + " drawing units";
-
+    scale=known/length;
+    calibrated=true;
+    start=null;
+    $("scaleInfo").textContent=
+      "1 image pixel = "+scale.toPrecision(6)+
+      " drawing units";
     status("Scale calibrated.");
     draw();
     return;
   }
 
   saveHistory();
-
   entities.push({
-    type: mode === "rect" ? "rect" :
-          mode === "circle" ? "circle" : "line",
-    a: start,
-    b: p,
-    layer: "GEOMETRY",
-    auto: false
+    type:mode==="rect"?"rect":
+      mode==="circle"?"circle":"line",
+    a:start,b:p,layer:"GEOMETRY",auto:false
   });
 
-  start = mode === "poly" ? p : null;
-  selected = entities.length - 1;
-
+  start=mode==="poly"?p:null;
+  selected.clear();
+  selected.add(entities.length-1);
   updateSelection();
 });
 
-canvas.addEventListener("pointermove", event => {
-  const p = imagePoint(event);
-  hover = p;
+canvas.addEventListener("pointermove",event=>{
+  const p=imagePoint(event);
+  hover=p;
 
-  if (dragging && selected >= 0) {
-    const e = entities[selected];
-
-    const dx = p.x - dragging.last.x;
-    const dy = p.y - dragging.last.y;
-
-    if (dragging.handle === "all") {
-      e.a.x += dx;
-      e.a.y += dy;
-      e.b.x += dx;
-      e.b.y += dy;
-    } else {
-      e[dragging.handle].x += dx;
-      e[dragging.handle].y += dy;
-    }
-
-    dragging.last = p;
+  if(windowStart) {
+    windowEnd=p;
+    draw();
+    return;
   }
 
+  if(dragging) {
+    const e=entities[dragging.index];
+    if(e) {
+      const dx=p.x-dragging.last.x;
+      const dy=p.y-dragging.last.y;
+      if(dragging.handle==="all") {
+        e.a.x+=dx;e.a.y+=dy;
+        e.b.x+=dx;e.b.y+=dy;
+      } else {
+        e[dragging.handle].x+=dx;
+        e[dragging.handle].y+=dy;
+      }
+      dragging.last=p;
+    }
+  }
   draw();
 });
 
-canvas.addEventListener("pointerup", () => {
-  dragging = null;
+canvas.addEventListener("pointerup",()=>{
+  dragging=null;
+  if(windowStart&&windowEnd) {
+    selectWindow(windowStart,windowEnd);
+    windowStart=null;
+    windowEnd=null;
+    draw();
+  }
 });
 
-canvas.addEventListener("pointercancel", () => {
-  dragging = null;
+canvas.addEventListener("pointercancel",()=>{
+  dragging=null;
+  windowStart=null;
+  windowEnd=null;
+  draw();
 });
 
-$("finishBtn").onclick = () => {
-  start = null;
+$("finishBtn").onclick=()=>{
+  start=null;
   draw();
 };
 
-$("undoBtn").onclick = () => {
-  if (!history.length) {
+$("undoBtn").onclick=()=>{
+  if(!history.length) {
     status("Nothing to undo.");
     return;
   }
-
-  entities = JSON.parse(history.pop());
-  selected = -1;
+  entities=JSON.parse(history.pop());
+  selected.clear();
   updateSelection();
+  status("Last change undone.");
 };
 
-$("deleteBtn").onclick = () => {
-  if (selected < 0) return;
-
-  saveHistory();
-  entities.splice(selected, 1);
-  selected = -1;
-  updateSelection();
-};
-
-$("applyLayer").onclick = () => {
-  if (selected < 0) {
-    status("Select an entity first.");
+$("deleteBtn").onclick=()=>{
+  if(!selected.size) {
+    status("Select objects first.");
     return;
   }
-
   saveHistory();
-  entities[selected].layer = $("layer").value;
-  status("CAD layer updated.");
+  const indices=[...selected].sort((a,b)=>b-a);
+  indices.forEach(i=>entities.splice(i,1));
+  selected.clear();
+  updateSelection();
+  status(indices.length+" objects deleted.");
 };
 
-$("opacity").addEventListener("input", draw);
+$("deselectBtn").onclick=()=>{
+  selected.clear();
+  updateSelection();
+};
 
-// DXF GENERATION
+$("applyLayer").onclick=()=>{
+  if(!selected.size) {
+    status("Select objects first.");
+    return;
+  }
+  saveHistory();
+  selected.forEach(i=>{
+    entities[i].layer=$("layer").value;
+  });
+  status("Layer applied to "+selected.size+" objects.");
+};
 
-function pair(code, value) {
-  return code + "\n" + value + "\n";
+$("opacity").oninput=draw;
+
+// DXF EXPORT
+function pair(code,value) {
+  return code+"\n"+value+"\n";
 }
 
 function cadPoint(p) {
-  return [
-    p.x * scale,
-    (H - p.y) * scale
-  ];
+  return [p.x*scale,(H-p.y)*scale];
 }
 
-function download(name, content, type) {
-  const blob = new Blob([content], { type });
-  const url = URL.createObjectURL(blob);
-
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-
+function download(name,content,type) {
+  const blob=new Blob([content],{type});
+  const url=URL.createObjectURL(blob);
+  const link=document.createElement("a");
+  link.href=url;
+  link.download=name;
   document.body.appendChild(link);
   link.click();
   link.remove();
-
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 
-$("exportBtn").onclick = () => {
-  if (!entities.length) {
+$("exportBtn").onclick=()=>{
+  if(!entities.length) {
     status("No CAD entities to export.");
     return;
   }
 
-  let dxf = "";
+  let dxf="";
+  dxf+=pair(0,"SECTION")+pair(2,"HEADER");
+  dxf+=pair(9,"$ACADVER")+pair(1,"AC1009");
+  dxf+=pair(0,"ENDSEC");
 
-  dxf += pair(0, "SECTION");
-  dxf += pair(2, "HEADER");
-  dxf += pair(9, "$ACADVER");
-  dxf += pair(1, "AC1009");
-  dxf += pair(0, "ENDSEC");
+  dxf+=pair(0,"SECTION")+pair(2,"TABLES");
+  dxf+=pair(0,"TABLE")+pair(2,"LAYER")+pair(70,6);
 
-  dxf += pair(0, "SECTION");
-  dxf += pair(2, "TABLES");
-  dxf += pair(0, "TABLE");
-  dxf += pair(2, "LAYER");
-  dxf += pair(70, 6);
-
-  const layers = [
-    "GEOMETRY", "WALLS", "BEAMS",
-    "COLUMNS", "FOOTINGS", "GRID"
+  const layers=[
+    "GEOMETRY","WALLS","BEAMS",
+    "COLUMNS","FOOTINGS","GRID"
   ];
+  for(const layer of layers) {
+    dxf+=pair(0,"LAYER")+pair(2,layer);
+    dxf+=pair(70,0)+pair(62,7)+pair(6,"CONTINUOUS");
+  }
+  dxf+=pair(0,"ENDTAB")+pair(0,"ENDSEC");
+  dxf+=pair(0,"SECTION")+pair(2,"ENTITIES");
 
-  for (const layer of layers) {
-    dxf += pair(0, "LAYER");
-    dxf += pair(2, layer);
-    dxf += pair(70, 0);
-    dxf += pair(62, 7);
-    dxf += pair(6, "CONTINUOUS");
+  function addLine(a,b,layer) {
+    const A=cadPoint(a),B=cadPoint(b);
+    dxf+=pair(0,"LINE")+pair(8,layer);
+    dxf+=pair(10,A[0].toFixed(6));
+    dxf+=pair(20,A[1].toFixed(6));
+    dxf+=pair(30,0);
+    dxf+=pair(11,B[0].toFixed(6));
+    dxf+=pair(21,B[1].toFixed(6));
+    dxf+=pair(31,0);
   }
 
-  dxf += pair(0, "ENDTAB");
-  dxf += pair(0, "ENDSEC");
+  for(const e of entities) {
+    const layer=e.layer||"GEOMETRY";
 
-  dxf += pair(0, "SECTION");
-  dxf += pair(2, "ENTITIES");
+    if(e.type==="line") addLine(e.a,e.b,layer);
 
-  function addLine(a, b, layer) {
-    const A = cadPoint(a);
-    const B = cadPoint(b);
-
-    dxf += pair(0, "LINE");
-    dxf += pair(8, layer);
-    dxf += pair(10, A[0].toFixed(6));
-    dxf += pair(20, A[1].toFixed(6));
-    dxf += pair(30, 0);
-    dxf += pair(11, B[0].toFixed(6));
-    dxf += pair(21, B[1].toFixed(6));
-    dxf += pair(31, 0);
-  }
-
-  for (const e of entities) {
-    const layer = e.layer || "GEOMETRY";
-
-    if (e.type === "line") {
-      addLine(e.a, e.b, layer);
+    if(e.type==="rect") {
+      const a=e.a,b=e.b;
+      addLine(a,{x:b.x,y:a.y},layer);
+      addLine({x:b.x,y:a.y},b,layer);
+      addLine(b,{x:a.x,y:b.y},layer);
+      addLine({x:a.x,y:b.y},a,layer);
     }
 
-    if (e.type === "rect") {
-      const a = e.a;
-      const b = e.b;
-
-      addLine(a, { x: b.x, y: a.y }, layer);
-      addLine(
-        { x: b.x, y: a.y }, b, layer
-      );
-      addLine(
-        b, { x: a.x, y: b.y }, layer
-      );
-      addLine(
-        { x: a.x, y: b.y }, a, layer
-      );
-    }
-
-    if (e.type === "circle") {
-      const center = cadPoint(e.a);
-      const radius = Math.hypot(
-        e.b.x - e.a.x,
-        e.b.y - e.a.y
-      ) * scale;
-
-      dxf += pair(0, "CIRCLE");
-      dxf += pair(8, layer);
-      dxf += pair(10, center[0].toFixed(6));
-      dxf += pair(20, center[1].toFixed(6));
-      dxf += pair(30, 0);
-      dxf += pair(40, radius.toFixed(6));
+    if(e.type==="circle") {
+      const center=cadPoint(e.a);
+      const radius=Math.hypot(
+        e.b.x-e.a.x,e.b.y-e.a.y
+      )*scale;
+      dxf+=pair(0,"CIRCLE")+pair(8,layer);
+      dxf+=pair(10,center[0].toFixed(6));
+      dxf+=pair(20,center[1].toFixed(6));
+      dxf+=pair(30,0);
+      dxf+=pair(40,radius.toFixed(6));
     }
   }
 
-  dxf += pair(0, "ENDSEC");
-  dxf += pair(0, "EOF");
+  dxf+=pair(0,"ENDSEC")+pair(0,"EOF");
+  download("TimberSpace_SmartCAD.dxf",dxf,"application/dxf");
 
-  download(
-    "TimberSpace_SmartCAD.dxf",
-    dxf,
-    "application/dxf"
-  );
-
-  status(
-    "DXF downloaded with " +
-    entities.length + " editable entities." +
-    (calibrated ? "" : " Warning: scale not calibrated.")
-  );
+  status("DXF downloaded with "+entities.length+
+    " entities."+
+    (calibrated?"":" Warning: scale not calibrated."));
 };
 
-// PROJECT SAVE / OPEN
-
-$("saveBtn").onclick = () => {
-  const project = {
-    version: 1,
-    W,
-    H,
-    scale,
-    calibrated,
-    entities,
-    units: $("units").value
-  };
-
+// SAVE / OPEN PROJECT
+$("saveBtn").onclick=()=>{
   download(
     "TimberSpace_Project.json",
-    JSON.stringify(project, null, 2),
+    JSON.stringify({
+      version:1,W,H,scale,calibrated,
+      entities,units:$("units").value
+    },null,2),
     "application/json"
   );
-
   status("Project saved as JSON.");
 };
 
-$("openBtn").onclick = () => {
-  $("projectFile").click();
-};
+$("openBtn").onclick=()=>$("projectFile").click();
 
-$("projectFile").onchange = async event => {
-  const file = event.target.files[0];
-  if (!file) return;
+$("projectFile").onchange=async event=>{
+  const file=event.target.files[0];
+  if(!file) return;
 
   try {
-    const project = JSON.parse(await file.text());
+    const project=JSON.parse(await file.text());
+    if(!Array.isArray(project.entities)||
+       !Number.isFinite(project.W)||
+       !Number.isFinite(project.H)||
+       project.W<=0||project.H<=0||
+       project.entities.length>100000)
+      throw Error("Invalid project.");
 
-    if (
-      !Array.isArray(project.entities) ||
-      !Number.isFinite(project.W) ||
-      !Number.isFinite(project.H) ||
-      project.W <= 0 ||
-      project.H <= 0 ||
-      project.entities.length > 100000
-    ) {
-      throw new Error("Invalid project file.");
-    }
-
-    const valid = project.entities.every(e =>
-      ["line", "rect", "circle"].includes(e.type) &&
-      e.a && e.b &&
-      [e.a.x, e.a.y, e.b.x, e.b.y].every(Number.isFinite)
+    const valid=project.entities.every(e=>
+      ["line","rect","circle"].includes(e.type)&&
+      e.a&&e.b&&
+      [e.a.x,e.a.y,e.b.x,e.b.y].every(Number.isFinite)
     );
+    if(!valid) throw Error("Invalid geometry.");
 
-    if (!valid) throw new Error("Invalid geometry.");
-
-    entities = project.entities;
-    W = project.W;
-    H = project.H;
-
-    scale =
-      Number.isFinite(project.scale) &&
-      project.scale > 0
-        ? project.scale
-        : 1;
-
-    calibrated = !!project.calibrated;
-    image = null;
-    selected = -1;
-    history = [];
-
-    $("scaleInfo").textContent =
-      "1 image pixel = " +
-      scale.toPrecision(6) + " drawing units";
-
+    entities=project.entities;
+    W=project.W;
+    H=project.H;
+    scale=Number.isFinite(project.scale)&&project.scale>0
+      ?project.scale:1;
+    calibrated=!!project.calibrated;
+    image=null;
+    selected.clear();
+    history=[];
+    $("scaleInfo").textContent=
+      "1 image pixel = "+scale.toPrecision(6)+
+      " drawing units";
+    if(["1","2","4","6"].includes(project.units))
+      $("units").value=project.units;
     updateSelection();
-
     status("Project opened successfully.");
-
-  } catch (error) {
-    status("Project error: " + error.message);
+  } catch(error) {
+    status("Project error: "+error.message);
   }
 };
 
-window.addEventListener("resize", resize);
+window.addEventListener("resize",resize);
 resize();
-
 </script>
-
 </body>
 </html>
