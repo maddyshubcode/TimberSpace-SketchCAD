@@ -56,13 +56,14 @@ hr{border:0;border-top:1px solid #334155;margin:18px 0}
 <label>Minimum Line Length (pixels)</label>
 <input type="number" id="minLength" value="35" min="10">
 <button class="primary" id="analyze">Analyze Drawing</button>
-<small>Detects candidate horizontal and vertical line segments.</small>
+<small>Detects horizontal and vertical lines. Your hand-drawn entities are kept.</small>
 
 <hr>
 <h3>3. CAD Drawing Tools</h3>
 <div id="tools">
 <button data-mode="select" class="active">Select / Move</button>
 <button data-mode="window">Window Select</button>
+<button data-mode="pan">Pan</button>
 <button data-mode="eraser">Eraser</button>
 <button data-mode="line">Line</button>
 <button data-mode="poly">Polyline</button>
@@ -73,6 +74,10 @@ hr{border:0;border-top:1px solid #334155;margin:18px 0}
 
 <button id="finishBtn">Finish</button>
 <button id="undoBtn">Undo</button>
+<button id="redoBtn">Redo</button>
+<button id="zoomIn">Zoom +</button>
+<button id="zoomOut">Zoom −</button>
+<button id="fitBtn">Fit</button>
 <button id="deleteBtn">Delete Selected</button>
 <button id="deselectBtn">Deselect</button>
 
@@ -95,9 +100,7 @@ hr{border:0;border-top:1px solid #334155;margin:18px 0}
 Upload a PDF or image to begin.
 </div>
 <small>
-Use Eraser to click unwanted objects. Use Window Select to drag a box
-around multiple objects, then click Delete Selected. Use Select / Move
-to drag an entity or its blue endpoint handles.
+Drag left to right: select objects fully inside. Drag right to left: select anything touched. Shift adds. Wheel zooms; middle-drag or Space+drag pans. Ctrl+Z undo, Ctrl+Y redo, Delete, Esc.
 </small>
 </section>
 
@@ -153,15 +156,41 @@ let mode = "select";
 let start = null, hover = null, dragging = null;
 let windowStart = null, windowEnd = null;
 let scale = 1, calibrated = false;
-let history = [];
+let history = [], future = [];
+let view = {z:1,x:0,y:0};
+let panning = null, erasing = null, spaceDown = false;
+const LAYERS = ["GEOMETRY","WALLS","BEAMS","COLUMNS","FOOTINGS","GRID"];
 
 function status(text) {
   $("status").textContent = text;
 }
 
+function snapshot() {
+  return JSON.stringify({entities,scale,calibrated});
+}
 function saveHistory() {
-  history.push(JSON.stringify(entities));
-  if (history.length > 30) history.shift();
+  history.push(snapshot());
+  if (history.length > 100) history.shift();
+  future = [];
+}
+function showScale() {
+  $("scaleInfo").textContent = calibrated ?
+    "1 image pixel = "+scale.toPrecision(6)+" drawing units" : "Scale not calibrated.";
+}
+function step(from,to,label) {
+  if(!from.length) return status("Nothing to "+label+".");
+  to.push(snapshot());
+  ({entities,scale,calibrated} = JSON.parse(from.pop()));
+  selected.clear(); start=null; showScale(); updateSelection();
+  status(label+" done.");
+}
+function zoomAt(k,cx=canvas.clientWidth/2,cy=canvas.clientHeight/2) {
+  const m=mapping(), z=Math.max(.2,Math.min(40,view.z*k));
+  const p={x:(cx-m.x)/m.f,y:(cy-m.y)/m.f}, fit=m.f/view.z;
+  view.z=z;
+  view.x=cx-p.x*fit*z-(canvas.clientWidth-W*fit*z)/2;
+  view.y=cy-p.y*fit*z-(canvas.clientHeight-H*fit*z)/2;
+  draw();
 }
 
 function resize() {
@@ -174,12 +203,8 @@ function resize() {
 }
 
 function mapping() {
-  const f = Math.min(canvas.clientWidth/W,canvas.clientHeight/H);
-  return {
-    f,
-    x:(canvas.clientWidth-W*f)/2,
-    y:(canvas.clientHeight-H*f)/2
-  };
+  const f = Math.min(canvas.clientWidth/W,canvas.clientHeight/H)*view.z;
+  return {f, x:(canvas.clientWidth-W*f)/2+view.x, y:(canvas.clientHeight-H*f)/2+view.y};
 }
 
 function screenPoint(p) {
@@ -254,9 +279,10 @@ function draw() {
     const x=Math.min(a.x,b.x),y=Math.min(a.y,b.y);
     const w=Math.abs(a.x-b.x),h=Math.abs(a.y-b.y);
     ctx.save();
-    ctx.fillStyle="rgba(56,189,248,.15)";
-    ctx.strokeStyle="#38bdf8";
-    ctx.setLineDash([6,4]);
+    const cross=windowEnd.x<windowStart.x;
+    ctx.fillStyle=cross?"rgba(52,211,153,.15)":"rgba(56,189,248,.15)";
+    ctx.strokeStyle=cross?"#34d399":"#38bdf8";
+    ctx.setLineDash(cross?[6,4]:[]);
     ctx.fillRect(x,y,w,h);
     ctx.strokeRect(x,y,w,h);
     ctx.restore();
@@ -281,6 +307,8 @@ function resetDrawing(source) {
   W=source.width;
   H=source.height;
   entities=[];
+  view={z:1,x:0,y:0};
+  future=[];
   selected.clear();
   start=null;
   scale=1;
@@ -319,6 +347,8 @@ $("page").onchange=event=>{
 $("file").onchange=async event=>{
   const file=event.target.files[0];
   if(!file) return;
+  event.target.value="";
+  if(entities.length && !confirm("A new file clears the current drawing. Continue?")) return;
 
   if(file.type==="application/pdf" ||
      file.name.toLowerCase().endsWith(".pdf")) {
@@ -330,7 +360,8 @@ $("file").onchange=async event=>{
       pdfjsLib.GlobalWorkerOptions.workerSrc=
         "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
       pdfDocument=await pdfjsLib.getDocument({
-        data:new Uint8Array(await file.arrayBuffer())
+        data:new Uint8Array(await file.arrayBuffer()),
+        isEvalSupported:false
       }).promise;
       const selector=$("page");
       selector.replaceChildren();
@@ -399,44 +430,61 @@ $("analyze").onclick=()=>{
       const minLength=Math.max(
         10,Number($("minLength").value)||35
       )*ratio;
-      const found=[];
-
-      function scan(horizontal) {
-        const outer=horizontal?h:w;
-        const inner=horizontal?w:h;
+      // 1. Join dark runs on neighbouring rows into one stroke (centreline)
+      function scan(hz) {
+        const outer=hz?h:w, inner=hz?w:h, done=[];
+        let open=[];
         for(let row=0;row<outer;row++) {
-          let beginning=-1;
+          let from=-1;
           for(let t=0;t<=inner;t++) {
-            const index=horizontal?row*w+t:t*w+row;
-            const dark=t<inner&&mask[index]===1;
-
-            if(dark&&beginning<0) beginning=t;
-            if(!dark&&beginning>=0) {
-              if(t-beginning>=minLength) {
-                const a=horizontal?
-                  {x:beginning/ratio,y:row/ratio}:
-                  {x:row/ratio,y:beginning/ratio};
-                const b=horizontal?
-                  {x:(t-1)/ratio,y:row/ratio}:
-                  {x:row/ratio,y:(t-1)/ratio};
-                found.push({
-                  type:"line",a,b,layer:"GEOMETRY",auto:true
-                });
-              }
-              beginning=-1;
+            const dark=t<inner&&mask[hz?row*w+t:t*w+row]===1;
+            if(dark&&from<0) from=t;
+            if(!dark&&from>=0) {
+              const s=from,e=t-1; from=-1;
+              if(e-s+1<minLength) continue;
+              const band=open.find(o=>row-o.r1<=2 &&
+                Math.min(e,o.le)-Math.max(s,o.ls)>.5*Math.min(e-s,o.le-o.ls));
+              if(band) Object.assign(band,{r1:row,ls:s,le:e,
+                s:Math.min(band.s,s),e:Math.max(band.e,e)});
+              else open.push({r0:row,r1:row,s,e,ls:s,le:e});
             }
           }
+          open=open.filter(o=>row-o.r1<2||(done.push(o),false));
         }
+        // 2. Reject solid blobs, then merge collinear pieces across small gaps
+        const lines=[];
+        done.concat(open)
+          .filter(o=>o.r1-o.r0<30&&o.e-o.s>2.5*(o.r1-o.r0))
+          .map(o=>({c:(o.r0+o.r1)/2,s:o.s,e:o.e}))
+          .sort((a,b)=>a.s-b.s)
+          .forEach(n=>{
+            const m=lines.find(l=>Math.abs(l.c-n.c)<=3&&n.s-l.e<=8);
+            if(!m) return lines.push(n);
+            const a=m.e-m.s+1,b=n.e-n.s+1;
+            m.c=(m.c*a+n.c*b)/(a+b); m.e=Math.max(m.e,n.e);
+          });
+        return lines;
       }
-
-      scan(true);
-      scan(false);
+      const hs=scan(true), vs=scan(false);
+      // 3. Snap nearly-touching corners together
+      const join=(A,B)=>A.forEach(a=>["s","e"].forEach(k=>{
+        const b=B.find(b=>Math.abs(a[k]-b.c)<=10&&a.c>=b.s-10&&a.c<=b.e+10);
+        if(b) {
+          a[k]=b.c;
+          if(Math.abs(a.c-b.s)<=10) b.s=a.c;
+          if(Math.abs(a.c-b.e)<=10) b.e=a.c;
+        }
+      }));
+      join(hs,vs); join(vs,hs);
+      const make=(x1,y1,x2,y2)=>({type:"line",a:{x:x1/ratio,y:y1/ratio},
+        b:{x:x2/ratio,y:y2/ratio},layer:"GEOMETRY",auto:true});
+      const found=hs.map(l=>make(l.s,l.c,l.e,l.c))
+        .concat(vs.map(l=>make(l.c,l.s,l.c,l.e)));
       saveHistory();
-      entities=found.slice(0,2500);
+      entities=entities.filter(e=>!e.auto).concat(found.slice(0,2500));
       selected.clear();
       updateSelection();
-      status("Detected "+entities.length+
-        " candidate lines. Use Eraser or Window Select to clean up.");
+      status("Detected "+found.length+" lines. Check them against your sketch.");
     } catch(error) {
       status("Detection failed: "+error.message);
     }
@@ -501,194 +549,165 @@ function hitTest(p,e) {
   return false;
 }
 
-function selectWindow(a,b) {
+function segments(e) {
+  if(e.type==="line") return [[e.a,e.b]];
+  const c=[e.a,{x:e.b.x,y:e.a.y},e.b,{x:e.a.x,y:e.b.y}];
+  return c.map((p,i)=>[p,c[(i+1)%4]]);
+}
+function segmentInBox(a,b,x1,y1,x2,y2) {
+  let t0=0,t1=1;
+  const dx=b.x-a.x,dy=b.y-a.y;
+  for(const [p,q] of [[-dx,a.x-x1],[dx,x2-a.x],[-dy,a.y-y1],[dy,y2-a.y]]) {
+    if(p===0) { if(q<0) return false; continue; }
+    if(p<0) t0=Math.max(t0,q/p); else t1=Math.min(t1,q/p);
+  }
+  return t0<=t1;
+}
+function selectWindow(a,b,add) {
   const x1=Math.min(a.x,b.x),x2=Math.max(a.x,b.x);
   const y1=Math.min(a.y,b.y),y2=Math.max(a.y,b.y);
-  selected.clear();
-
+  const crossing=b.x<a.x;
+  const inside=(x,y)=>x>=x1&&x<=x2&&y>=y1&&y<=y2;
+  if(!add) selected.clear();
   entities.forEach((e,i)=>{
-    let bounds;
+    let hit;
     if(e.type==="circle") {
-      const r=Math.hypot(
-        e.b.x-e.a.x,e.b.y-e.a.y
-      );
-      bounds={
-        x1:e.a.x-r,x2:e.a.x+r,
-        y1:e.a.y-r,y2:e.a.y+r
-      };
+      const {x,y}=e.a, r=Math.hypot(e.b.x-x,e.b.y-y);
+      const full=inside(x-r,y-r)&&inside(x+r,y+r);
+      const near=Math.hypot(x-Math.max(x1,Math.min(x,x2)),y-Math.max(y1,Math.min(y,y2)));
+      const far=Math.hypot(Math.max(x-x1,x2-x),Math.max(y-y1,y2-y));
+      hit=crossing?near<=r&&far>=r:full;
     } else {
-      bounds={
-        x1:Math.min(e.a.x,e.b.x),
-        x2:Math.max(e.a.x,e.b.x),
-        y1:Math.min(e.a.y,e.b.y),
-        y2:Math.max(e.a.y,e.b.y)
-      };
+      hit=crossing?segments(e).some(([p,q])=>segmentInBox(p,q,x1,y1,x2,y2)):
+        inside(e.a.x,e.a.y)&&inside(e.b.x,e.b.y);
     }
-    if(bounds.x1>=x1&&bounds.x2<=x2&&
-       bounds.y1>=y1&&bounds.y2<=y2)
-      selected.add(i);
+    if(hit) selected.add(i);
   });
-
   updateSelection();
-  status(selected.size+" objects selected.");
+  status((crossing?"Crossing":"Window")+": "+selected.size+" selected.");
+}
+function findAt(p) {
+  for(let i=entities.length-1;i>=0;i--) if(hitTest(p,entities[i])) return i;
+  return -1;
+}
+function eraseAt(p) {
+  const i=findAt(p);
+  if(i<0) return;
+  if(!erasing.saved) { saveHistory(); erasing.saved=true; }
+  entities.splice(i,1);
+  selected.clear();
+  updateSelection();
 }
 
 canvas.addEventListener("pointerdown",event=>{
-  if(event.button!==0) return;
+  if(event.button>1) return;
+  event.preventDefault();
   const p=imagePoint(event);
-
-  if(mode==="window") {
-    windowStart=p;
-    windowEnd=p;
-    canvas.setPointerCapture(event.pointerId);
-    draw();
+  canvas.setPointerCapture(event.pointerId);
+  if(event.button===1||spaceDown||mode==="pan") {
+    panning={x:event.clientX,y:event.clientY};
     return;
   }
-
-  if(mode==="eraser") {
-    for(let i=entities.length-1;i>=0;i--) {
-      if(hitTest(p,entities[i])) {
-        saveHistory();
-        entities.splice(i,1);
-        selected.clear();
-        updateSelection();
-        status("Object erased. Click another to erase.");
-        return;
-      }
+  if(mode==="eraser") { erasing={saved:false}; eraseAt(p); return; }
+  if(mode==="select"||mode==="window") {
+    const i=mode==="select"?findAt(p):-1;
+    if(i<0) { windowStart=windowEnd=p; draw(); return; }
+    if(event.shiftKey) {
+      selected.has(i)?selected.delete(i):selected.add(i);
+      updateSelection(); return;
     }
-    status("No CAD object found at that point.");
-    return;
-  }
-
-  if(mode==="select") {
-    selected.clear();
-    for(let i=entities.length-1;i>=0;i--) {
-      if(hitTest(p,entities[i])) {
-        selected.add(i);
-        break;
-      }
-    }
+    if(!selected.has(i)) { selected.clear(); selected.add(i); }
     updateSelection();
-
+    let handle="all";
+    const e=entities[i], tol=10/mapping().f;
     if(selected.size===1) {
-      saveHistory();
-      const index=[...selected][0];
-      const e=entities[index];
-      const tolerance=10/mapping().f;
-      let handle="all";
-
-      if(Math.hypot(p.x-e.a.x,p.y-e.a.y)<tolerance)
-        handle="a";
-      else if(Math.hypot(p.x-e.b.x,p.y-e.b.y)<tolerance)
-        handle="b";
-
-      dragging={last:p,handle,index};
-      canvas.setPointerCapture(event.pointerId);
+      if(Math.hypot(p.x-e.a.x,p.y-e.a.y)<tol) handle="a";
+      else if(Math.hypot(p.x-e.b.x,p.y-e.b.y)<tol) handle="b";
     }
+    dragging={last:p,handle,index:i,saved:false};
     return;
   }
-
-  if(!start) {
-    start=p;
-    draw();
-    return;
-  }
-
-  const length=Math.hypot(
-    p.x-start.x,p.y-start.y
-  );
+  if(!start) { start=p; hover=p; draw(); return; }
+  const length=Math.hypot(p.x-start.x,p.y-start.y);
   if(length<1) return;
-
   if(mode==="calibrate") {
     const known=Number($("known").value);
-    if(!Number.isFinite(known)||known<=0) {
-      status("Enter a positive known dimension.");
-      return;
-    }
-    scale=known/length;
-    calibrated=true;
-    start=null;
-    $("scaleInfo").textContent=
-      "1 image pixel = "+scale.toPrecision(6)+
-      " drawing units";
-    status("Scale calibrated.");
-    draw();
+    if(!(known>0)) return status("Enter a positive known dimension.");
+    saveHistory();
+    scale=known/length; calibrated=true; start=null;
+    showScale(); status("Scale calibrated."); draw();
     return;
   }
-
   saveHistory();
-  entities.push({
-    type:mode==="rect"?"rect":
-      mode==="circle"?"circle":"line",
-    a:start,b:p,layer:"GEOMETRY",auto:false
-  });
-
-  start=mode==="poly"?p:null;
+  entities.push({type:mode==="rect"||mode==="circle"?mode:"line",
+    a:{...start},b:{...p},layer:$("layer").value,auto:false});
+  start=mode==="poly"?{...p}:null;
   selected.clear();
   selected.add(entities.length-1);
   updateSelection();
 });
 
 canvas.addEventListener("pointermove",event=>{
+  if(panning) {
+    view.x+=event.clientX-panning.x; view.y+=event.clientY-panning.y;
+    panning={x:event.clientX,y:event.clientY};
+    return draw();
+  }
   const p=imagePoint(event);
   hover=p;
-
-  if(windowStart) {
-    windowEnd=p;
-    draw();
-    return;
-  }
-
+  if(erasing) return eraseAt(p);
+  if(windowStart) windowEnd=p;
   if(dragging) {
-    const e=entities[dragging.index];
-    if(e) {
-      const dx=p.x-dragging.last.x;
-      const dy=p.y-dragging.last.y;
-      if(dragging.handle==="all") {
-        e.a.x+=dx;e.a.y+=dy;
-        e.b.x+=dx;e.b.y+=dy;
-      } else {
-        e[dragging.handle].x+=dx;
-        e[dragging.handle].y+=dy;
-      }
-      dragging.last=p;
+    const dx=p.x-dragging.last.x, dy=p.y-dragging.last.y;
+    if(!dragging.saved) {
+      if(Math.hypot(dx,dy)*mapping().f<3) return;
+      saveHistory(); dragging.saved=true;
     }
+    const move=q=>{q.x+=dx;q.y+=dy;};
+    if(dragging.handle==="all") selected.forEach(i=>{move(entities[i].a);move(entities[i].b);});
+    else move(entities[dragging.index][dragging.handle]);
+    dragging.last=p;
   }
   draw();
 });
 
-canvas.addEventListener("pointerup",()=>{
-  dragging=null;
-  if(windowStart&&windowEnd) {
-    selectWindow(windowStart,windowEnd);
-    windowStart=null;
-    windowEnd=null;
-    draw();
+function endPointer(event) {
+  if(windowStart&&event.type==="pointerup") {
+    if(Math.hypot(windowEnd.x-windowStart.x,windowEnd.y-windowStart.y)*mapping().f>3)
+      selectWindow(windowStart,windowEnd,event.shiftKey);
+    else if(!event.shiftKey) { selected.clear(); updateSelection(); }
   }
-});
-
-canvas.addEventListener("pointercancel",()=>{
-  dragging=null;
-  windowStart=null;
-  windowEnd=null;
+  dragging=panning=erasing=windowStart=windowEnd=null;
   draw();
+}
+canvas.addEventListener("pointerup",endPointer);
+canvas.addEventListener("pointercancel",endPointer);
+canvas.addEventListener("wheel",event=>{
+  event.preventDefault();
+  const r=canvas.getBoundingClientRect();
+  zoomAt(event.deltaY<0?1.15:1/1.15,event.clientX-r.left,event.clientY-r.top);
+},{passive:false});
+document.addEventListener("keydown",event=>{
+  if(/INPUT|SELECT/.test(event.target.tagName)) return;
+  const k=event.key.toLowerCase(), ctrl=event.ctrlKey||event.metaKey;
+  if(k===" ") { event.preventDefault(); spaceDown=true; }
+  else if(ctrl&&k==="z"&&!event.shiftKey) { event.preventDefault(); $("undoBtn").click(); }
+  else if(ctrl&&(k==="y"||k==="z")) { event.preventDefault(); $("redoBtn").click(); }
+  else if(k==="delete"||k==="backspace") { event.preventDefault(); $("deleteBtn").click(); }
+  else if(k==="escape") { start=null; selected.clear(); updateSelection(); }
 });
+document.addEventListener("keyup",e=>{ if(e.key===" ") spaceDown=false; });
+$("redoBtn").onclick=()=>step(future,history,"Redo");
+$("zoomIn").onclick=()=>zoomAt(1.3);
+$("zoomOut").onclick=()=>zoomAt(1/1.3);
+$("fitBtn").onclick=()=>{ view={z:1,x:0,y:0}; draw(); };
 
 $("finishBtn").onclick=()=>{
   start=null;
   draw();
 };
 
-$("undoBtn").onclick=()=>{
-  if(!history.length) {
-    status("Nothing to undo.");
-    return;
-  }
-  entities=JSON.parse(history.pop());
-  selected.clear();
-  updateSelection();
-  status("Last change undone.");
-};
+$("undoBtn").onclick=()=>step(history,future,"Undo");
 
 $("deleteBtn").onclick=()=>{
   if(!selected.size) {
@@ -752,15 +771,16 @@ $("exportBtn").onclick=()=>{
   let dxf="";
   dxf+=pair(0,"SECTION")+pair(2,"HEADER");
   dxf+=pair(9,"$ACADVER")+pair(1,"AC1009");
+  dxf+=pair(9,"$INSUNITS")+pair(70,$("units").value);
   dxf+=pair(0,"ENDSEC");
 
   dxf+=pair(0,"SECTION")+pair(2,"TABLES");
+  dxf+=pair(0,"TABLE")+pair(2,"LTYPE")+pair(70,1);
+  dxf+=pair(0,"LTYPE")+pair(2,"CONTINUOUS")+pair(70,0)+pair(3,"Solid line")+pair(72,65)+pair(73,0)+pair(40,0);
+  dxf+=pair(0,"ENDTAB");
   dxf+=pair(0,"TABLE")+pair(2,"LAYER")+pair(70,6);
 
-  const layers=[
-    "GEOMETRY","WALLS","BEAMS",
-    "COLUMNS","FOOTINGS","GRID"
-  ];
+  const layers=LAYERS;
   for(const layer of layers) {
     dxf+=pair(0,"LAYER")+pair(2,layer);
     dxf+=pair(70,0)+pair(62,7)+pair(6,"CONTINUOUS");
@@ -849,6 +869,9 @@ $("projectFile").onchange=async event=>{
     if(!valid) throw Error("Invalid geometry.");
 
     entities=project.entities;
+    entities.forEach(e=>{ if(!LAYERS.includes(e.layer)) e.layer="GEOMETRY"; });
+    view={z:1,x:0,y:0};
+    future=[];
     W=project.W;
     H=project.H;
     scale=Number.isFinite(project.scale)&&project.scale>0
