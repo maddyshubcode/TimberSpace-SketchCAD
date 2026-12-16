@@ -6,158 +6,101 @@
 <title>TimberSpace SmartCAD</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <style>
-*{box-sizing:border-box}
-body{margin:0;background:#0b1220;color:#e2e8f0;font:14px Arial,sans-serif}
-header{background:#17253a;padding:18px;border-bottom:2px solid #38bdf8}
-h1{color:#38bdf8;margin:0 0 8px}
-header p{margin:0;color:#94a3b8}
-.layout{display:grid;grid-template-columns:270px minmax(0,1fr) 235px;gap:12px;padding:12px}
-.panel{background:#17253a;border:1px solid #334155;padding:15px;border-radius:10px}
-h3{margin-top:0}
-label{display:block;margin:12px 0 5px}
-input,select{width:100%;padding:8px;background:#0b1728;border:1px solid #475569;border-radius:6px;color:white}
-button{padding:10px;margin:4px 2px;background:#0369a1;border:0;border-radius:6px;color:white;cursor:pointer}
-button:hover{background:#0284c7}
-button.active{background:#059669}
-button.primary{background:#0d9488;font-weight:bold}
-.canvasbox{height:72vh;min-height:400px;background:#020617;border:1px solid #475569;border-radius:10px;overflow:hidden}
-canvas{width:100%;height:100%;display:block;cursor:crosshair;touch-action:none}
-#status{color:#7dd3fc;padding:12px 0}
-small{color:#94a3b8;display:block;line-height:1.5;margin-top:12px}
-hr{border:0;border-top:1px solid #334155;margin:18px 0}
-@media(max-width:900px){.layout{grid-template-columns:1fr}.canvasbox{height:55vh}}
-html,body{height:100%;overflow:hidden}
-body{display:flex;flex-direction:column}
-header{padding:6px 14px}h1{font-size:18px;margin:0}header p,section small{display:none}
-.layout{flex:1;min-height:0;grid-template-rows:minmax(0,1fr);padding:8px;gap:8px}
-.panel{overflow:auto;min-height:0;padding:10px}
-section{display:flex;flex-direction:column;min-height:0;min-width:0}
-.canvasbox{flex:1;height:auto;min-height:0}
-#status{padding:5px 0;max-height:48px;overflow:auto}
-#cmd{font-family:monospace}
-@media(max-width:900px){.layout{grid-template-rows:25% 50% 25%}.canvasbox{height:auto}}
+:root{color-scheme:dark;--bar:#1f252e;--rib:#3b4453;--pal:#2b323d;--line:#171b21;--ink:#dde3ea;--dim:#98a3b1;--blue:#0696d7}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{height:100%;margin:0;overflow:hidden}
+body{display:flex;flex-direction:column;background:var(--bar);color:var(--ink);font:12px "Segoe UI",system-ui,sans-serif}
+button,input,select{font:inherit;color:inherit}
+button{background:none;border:1px solid transparent;border-radius:3px;cursor:pointer;padding:4px 8px}
+button:hover{background:#4a5568;border-color:#66758c}
+button.active{background:#14506e;border-color:var(--blue)}
+:focus-visible{outline:2px solid var(--blue)}
+input,select{background:var(--line);border:1px solid #4a5568;border-radius:2px;padding:4px;width:100%}
+.top{display:flex;align-items:center;gap:4px;padding:3px 8px;background:var(--line)}
+.logo{background:linear-gradient(135deg,#e5484d,#a41e22);font-weight:700;font-size:15px;padding:4px 9px;border-radius:2px;margin-right:6px}
+.title{flex:1;text-align:center;color:var(--dim)}
+.tabs{display:flex;padding:0 8px;overflow-x:auto}
+.tabs button{border-radius:3px 3px 0 0;padding:5px 14px}.tabs button.active{background:var(--rib);border-color:var(--rib)}
+.ribbon{display:flex;background:var(--rib);border-bottom:1px solid var(--line);overflow-x:auto;min-height:84px;flex:none}
+.group{display:flex;flex-direction:column;border-right:1px solid #586376;padding:3px 6px 1px}
+.group>div{display:flex;flex:1;gap:2px}.group>span{text-align:center;color:var(--dim);font-size:11px}
+.ribbon button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:52px;white-space:nowrap;padding:3px 5px}
+svg{width:26px;height:26px;fill:none;stroke:#cfe8ff;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+main{flex:1;min-height:0;display:flex}
+aside{width:240px;flex:none;background:var(--pal);border-right:1px solid var(--line);overflow:auto}
+aside h3{font-size:12px;margin:0;padding:5px 8px;background:var(--rib)}
+.row{display:grid;grid-template-columns:90px 1fr;align-items:center;gap:6px;padding:3px 8px;color:var(--dim)}
+aside p{margin:6px 8px;color:var(--dim)}
+section{flex:1;min-width:0;display:flex;flex-direction:column}
+.canvasbox{flex:1;min-height:0;background:#212830}
+canvas{width:100%;height:100%;display:block;cursor:none;touch-action:none}
+#status{padding:3px 10px;color:var(--dim);background:#343c49;max-height:40px;overflow:auto}
+.cmdline{display:flex;align-items:center;gap:8px;padding:3px 10px;background:#f2f2f2;color:#222}
+#cmd{background:#fff;color:#111;border:0;font-family:Consolas,monospace}
+footer{display:flex;align-items:center;gap:6px;padding:2px 8px;background:var(--line)}
+#coords{font-family:Consolas,monospace;flex:1}
+@media(max-width:800px){main{flex-direction:column-reverse}aside{width:auto;height:28%}.title{visibility:hidden}}
 </style>
 </head>
 <body>
+<div class="top">
+<span class="logo">TS</span>
+<button id="newBtn">New</button><button id="openBtn">Open</button><button id="saveBtn">Save</button>
+<button id="undoBtn">Undo</button><button id="redoBtn">Redo</button>
+<span class="title">TimberSpace SmartCAD</span>
+</div>
+<nav class="tabs">
+<button data-tab="home" class="active">Home</button><button data-tab="insert">Insert and image</button>
+<button data-tab="annotate">Annotate and scale</button><button data-tab="output">Output</button>
+</nav>
 
-<header>
-<h1>TimberSpace SmartCAD</h1>
-<p>PDF & Sketch to Editable CAD Drawing</p>
-</header>
-
-<main class="layout">
-
-<aside class="panel">
-<h3>1. Upload Drawing</h3>
-<input type="file" id="file" accept=".pdf,.png,.jpg,.jpeg,.webp">
-
-<div id="pdfControls" hidden>
-<label>PDF Page</label>
-<select id="page"></select>
+<div class="ribbon" data-panel="home">
+<div class="group"><div><button data-mode="line">Line</button><button data-mode="poly">Polyline</button><button data-mode="rect">Rectangle</button><button data-mode="circle">Circle</button><button id="finishBtn">Finish</button></div><span>Draw</span></div>
+<div class="group"><div><button data-mode="select">Move</button><button data-mode="eraser">Erase</button><button id="joinBtn">Join</button><button id="explodeBtn">Explode</button><button id="deleteBtn">Delete</button></div><span>Modify</span></div>
+<div class="group"><div><button data-mode="window">Window</button><button id="deselectBtn">Deselect</button></div><span>Select</span></div>
+<div class="group"><div><button data-mode="pan">Pan</button><button id="zoomIn">Zoom in</button><button id="zoomOut">Zoom out</button><button id="fitBtn">Extents</button></div><span>View</span></div>
+</div>
+<div class="ribbon" data-panel="insert" hidden>
+<div class="group"><div><button id="uploadBtn">Attach PDF or image</button><button id="analyze">Detect lines</button></div><span>Underlay</span></div>
+<div class="group"><div><button data-mode="crop">Crop</button><button data-mode="wipe">White brush</button><button data-mode="wipebox">White box</button></div><span>Edit image</span></div>
+</div>
+<div class="ribbon" data-panel="annotate" hidden>
+<div class="group"><div><button data-mode="text">Text</button><button id="ocrBtn">Recognize text</button></div><span>Text</span></div>
+<div class="group"><div><button data-mode="calibrate">Calibrate</button><button data-mode="dist">Distance</button><button data-mode="origin">Set origin</button></div><span>Scale</span></div>
+</div>
+<div class="ribbon" data-panel="output" hidden>
+<div class="group"><div><button id="exportBtn">Download DXF</button></div><span>Export</span></div>
 </div>
 
-<label>Sketch Opacity</label>
-<input type="range" id="opacity" min="0" max="100" value="60">
-
-<hr>
-<h3>2. Automatic Detection</h3>
-<label>Dark Pixel Threshold</label>
-<input type="range" id="threshold" min="40" max="230" value="150">
-<label>Minimum Line Length (pixels)</label>
-<input type="number" id="minLength" value="35" min="10">
-<button class="primary" id="analyze">Analyze Drawing</button>
-<small>Detects horizontal and vertical lines. Your hand-drawn entities are kept.</small>
-
-<hr>
-<h3>3. CAD Drawing Tools</h3>
-<div id="tools">
-<button data-mode="select" class="active">Select / Move</button>
-<button data-mode="window">Window Select</button>
-<button data-mode="pan">Pan</button>
-<button data-mode="eraser">Eraser</button>
-<button data-mode="line">Line</button>
-<button data-mode="poly">Polyline</button>
-<button data-mode="rect">Rectangle</button>
-<button data-mode="circle">Circle</button>
-<button data-mode="calibrate">Set Scale</button>
-</div>
-
-<button data-mode="text">Text</button>
-<button data-mode="crop">Crop image</button>
-<button data-mode="wipe">White brush</button>
-<button data-mode="wipebox">White box</button>
-<button id="joinBtn">Join</button>
-<button id="ocrBtn">Recognize text</button>
-<button id="finishBtn">Finish</button>
-<button id="undoBtn">Undo</button>
-<button id="redoBtn">Redo</button>
-<button id="zoomIn">Zoom +</button>
-<button id="zoomOut">Zoom −</button>
-<button id="fitBtn">Fit</button>
-<button id="deleteBtn">Delete Selected</button>
-<button id="deselectBtn">Deselect</button>
-
-<label>Known Dimension</label>
-<input type="number" id="known" value="120" min="0.0001" step="any">
-
-<label>Drawing Units</label>
-<select id="units">
-<option value="4">Millimeters</option>
-<option value="1">Inches</option>
-<option value="2">Feet</option>
-<option value="6">Meters</option>
-</select>
-<p id="scaleInfo">Scale not calibrated.</p>
+<main>
+<aside>
+<h3>Properties</h3>
+<p id="selectedInfo">Nothing selected</p>
+<label class="row">Layer<select id="layer"><option>GEOMETRY</option><option>WALLS</option><option>BEAMS</option><option>COLUMNS</option><option>FOOTINGS</option><option>GRID</option><option>TEXT</option></select></label>
+<div class="row"><span></span><button id="applyLayer">Apply to selection</button></div>
+<h3>Drawing</h3>
+<label class="row">Units<select id="units"><option value="4">Millimeters</option><option value="1">Inches</option><option value="2">Feet</option><option value="6">Meters</option></select></label>
+<p id="scaleInfo">Scale not calibrated.</p><p id="count">0 entities</p>
+<h3>Underlay and detection</h3>
+<div id="pdfControls" hidden><label class="row">PDF page<select id="page"></select></label></div>
+<label class="row">Visibility<input type="range" id="opacity" min="0" max="100" value="60"></label>
+<label class="row">Darkness<input type="range" id="threshold" min="40" max="230" value="150"></label>
+<label class="row">Min. length<input type="number" id="minLength" value="35" min="10"></label>
+<p>Verify all dimensions before structural use. For DWG, open the DXF in AutoCAD and use Save As.</p>
+<input type="file" id="file" accept=".pdf,.png,.jpg,.jpeg,.webp" hidden>
+<input type="file" id="projectFile" accept=".json" hidden>
+<input type="hidden" id="known" value="120">
 </aside>
-
 <section>
 <div class="canvasbox"><canvas id="canvas"></canvas></div>
-<div id="status" role="status" aria-live="polite">
-Upload a PDF or image to begin.
-</div>
-<input id="cmd" autocomplete="off" aria-label="Command" placeholder="Type a command (HELP for list), then Enter">
-<small>
-Drag left to right: select objects fully inside. Drag right to left: select anything touched. Shift adds. Wheel zooms; middle-drag or Space+drag pans. Ctrl+Z undo, Ctrl+Y redo, Delete, Esc.
-</small>
+<div id="status" role="status" aria-live="polite">Attach a PDF or image from the Insert and image tab, or start drawing.</div>
+<label class="cmdline">Command:<input id="cmd" autocomplete="off" placeholder="Type a command (HELP for list)"></label>
 </section>
-
-<aside class="panel">
-<h3>CAD Properties</h3>
-<p id="selectedInfo">Nothing selected</p>
-<label>CAD Layer</label>
-<select id="layer">
-<option>GEOMETRY</option>
-<option>WALLS</option>
-<option>BEAMS</option>
-<option>COLUMNS</option>
-<option>FOOTINGS</option>
-<option>GRID</option>
-<option>TEXT</option>
-</select>
-<button id="applyLayer">Apply Layer</button>
-
-<hr>
-<h3>Export Drawing</h3>
-<p id="count">0 entities</p>
-<button class="primary" id="exportBtn">Download DXF</button>
-<button id="saveBtn">Save Project</button>
-<button id="openBtn">Open Project</button>
-<input type="file" id="projectFile" accept=".json" hidden>
-
-<small>
-Open the DXF in AutoCAD and use Save As to create a DWG.
-Native DWG export requires a separate conversion service.
-</small>
-
-<hr>
-<h3>Important</h3>
-<small>
-Automatic detection is preliminary. Verify dimensions and geometry
-before structural use. Saved JSON projects contain geometry but not
-the original PDF or image.
-</small>
-</aside>
 </main>
+<footer>
+<span id="coords">0.000, 0.000</span>
+<button id="gridBtn" class="active">Grid (F7)</button><button id="orthoBtn">Ortho (F8)</button><button id="snapBtn" class="active">Object snap (F3)</button>
+</footer>
 
 <script>
 "use strict";
@@ -180,6 +123,28 @@ let origin = null, pageText = [], curPl = null, unitsWas = "4", lastCmd = "", br
 const PER_INCH = {4:25.4,1:1,2:1/12,6:.0254};
 let panning = null, erasing = null, spaceDown = false;
 const LAYERS = ["GEOMETRY","WALLS","BEAMS","COLUMNS","FOOTINGS","GRID","TEXT"];
+
+let cursor = null, snapMark = null;
+const aids = {grid:true, ortho:false, snap:true};
+const ACI = {GEOMETRY:7,WALLS:2,BEAMS:1,COLUMNS:6,FOOTINGS:3,GRID:8,TEXT:4};
+const COLORS = {GEOMETRY:"#ffffff",WALLS:"#ffe14d",BEAMS:"#ff6b6b",COLUMNS:"#ff7bff",FOOTINGS:"#59e36b",GRID:"#9aa4b2",TEXT:"#4fe3ff"};
+function snapPoint(p) {
+  snapMark=null;
+  if(!["line","poly","rect","circle","calibrate","dist","origin"].includes(mode)) return p;
+  if(aids.snap) {
+    let best=12/mapping().f;
+    const test=q=>{ const d=Math.hypot(p.x-q.x,p.y-q.y); if(d<best) { best=d; snapMark={...q}; } };
+    entities.forEach(e=>{
+      if(e.type==="text") return;
+      points(e).forEach(test);
+      if(e.type!=="circle") segments(e).forEach(([a,b])=>test({x:(a.x+b.x)/2,y:(a.y+b.y)/2}));
+    });
+    if(snapMark) return {...snapMark};
+  }
+  if(aids.ortho&&start&&["line","poly","calibrate","dist"].includes(mode))
+    return Math.abs(p.x-start.x)>Math.abs(p.y-start.y)?{x:p.x,y:start.y}:{x:start.x,y:p.y};
+  return p;
+}
 
 function status(text) {
   $("status").textContent = text;
@@ -284,22 +249,35 @@ function drawEntity(e) {
 
 function draw() {
   ctx.clearRect(0,0,canvas.clientWidth,canvas.clientHeight);
-  ctx.fillStyle = "#020617";
-  ctx.fillRect(0,0,canvas.clientWidth,canvas.clientHeight);
+  ctx.fillStyle = "#212830";
+  const cw=canvas.clientWidth, ch=canvas.clientHeight;
+  ctx.fillRect(0,0,cw,ch);
 
   if(image) {
     const m = mapping();
     ctx.globalAlpha = Number($("opacity").value)/100;
+    ctx.filter="invert(1) hue-rotate(180deg)";
     ctx.drawImage(image,m.x,m.y,W*m.f,H*m.f);
+    ctx.filter="none";
     ctx.globalAlpha = 1;
   }
 
+  if(aids.grid) {
+    const m=mapping(); let g=50*m.f;
+    while(g<25) g*=5; while(g>125) g/=5;
+    ctx.lineWidth=1; ctx.strokeStyle="rgba(150,165,190,.13)"; ctx.beginPath();
+    for(let x=((m.x%g)+g)%g;x<cw;x+=g) { ctx.moveTo(x,0); ctx.lineTo(x,ch); }
+    for(let y=((m.y%g)+g)%g;y<ch;y+=g) { ctx.moveTo(0,y); ctx.lineTo(cw,y); }
+    ctx.stroke();
+  }
+
   entities.forEach((e,i)=>{
-    ctx.strokeStyle = selected.has(i) ? "#fbbf24" :
-      e.auto ? "#34d399" : "#67e8f9";
+    ctx.setLineDash(selected.has(i)?[7,4]:[]);
+    ctx.strokeStyle = selected.has(i) ? "#2fb4ff" : COLORS[e.layer] || "#ffffff";
     ctx.lineWidth = selected.has(i) ? 3 : 2;
     drawEntity(e);
   });
+  ctx.setLineDash([]);
 
   if(selected.size === 1) {
     const e = entities[[...selected][0]];
@@ -331,6 +309,17 @@ function draw() {
     ctx.fillRect(x,y,w,h);
     ctx.strokeRect(x,y,w,h);
     ctx.restore();
+  }
+
+  if(snapMark) {
+    const q=screenPoint(snapMark);
+    ctx.strokeStyle="#35e06a"; ctx.lineWidth=2; ctx.strokeRect(q.x-6,q.y-6,12,12);
+  }
+  if(cursor) {
+    const {x,y}=cursor;
+    ctx.strokeStyle="rgba(235,240,245,.75)"; ctx.lineWidth=1; ctx.beginPath();
+    ctx.moveTo(0,y); ctx.lineTo(cw,y); ctx.moveTo(x,0); ctx.lineTo(x,ch); ctx.stroke();
+    ctx.strokeRect(x-4,y-4,8,8);
   }
 
   $("count").textContent=entities.length+" editable entities";
@@ -553,7 +542,7 @@ function setMode(newMode) {
       "active",button.dataset.mode===newMode
     );
   });
-  status("Tool selected: "+newMode);
+  status({select:"Select objects, or drag to move",window:"Drag a selection window",line:"LINE  Specify first point, then next point",poly:"PLINE  Click points, Esc to end",rect:"RECTANG  Click two opposite corners",circle:"CIRCLE  Click centre, then radius",eraser:"ERASE  Click or drag over objects",pan:"PAN  Drag to move the view",calibrate:"CALIBRATE  Click both ends of a known dimension",dist:"DIST  Click two points",origin:"ORIGIN  Click the 0,0 point",text:"TEXT  Click the insertion point",crop:"CROP  Drag around the area to keep",wipe:"WIPE  Drag to paint white",wipebox:"Drag a box to white out"}[newMode]);
   draw();
 }
 
@@ -626,7 +615,7 @@ function eraseAt(p) {
 canvas.addEventListener("pointerdown",event=>{
   if(event.button>1) return;
   event.preventDefault();
-  const p=imagePoint(event);
+  const p=snapPoint(imagePoint(event));
   canvas.setPointerCapture(event.pointerId);
   if(event.button===1||spaceDown||mode==="pan") {
     panning={x:event.clientX,y:event.clientY};
@@ -690,12 +679,15 @@ canvas.addEventListener("pointerdown",event=>{
 });
 
 canvas.addEventListener("pointermove",event=>{
+  const box=canvas.getBoundingClientRect();
+  cursor={x:event.clientX-box.left,y:event.clientY-box.top};
+  $("coords").textContent=cadPoint(imagePoint(event)).map(v=>v.toFixed(3)).join(", ");
   if(panning) {
     view.x+=event.clientX-panning.x; view.y+=event.clientY-panning.y;
     panning={x:event.clientX,y:event.clientY};
     return draw();
   }
-  const p=imagePoint(event);
+  const p=snapPoint(imagePoint(event));
   hover=p;
   if(erasing) return erasing.brush?wipe(p):eraseAt(p);
   if(windowStart) windowEnd=p;
@@ -980,7 +972,7 @@ $("exportBtn").onclick=()=>{
   const layers=LAYERS;
   for(const layer of layers) {
     dxf+=pair(0,"LAYER")+pair(2,layer);
-    dxf+=pair(70,0)+pair(62,7)+pair(6,"CONTINUOUS");
+    dxf+=pair(70,0)+pair(62,ACI[layer])+pair(6,"CONTINUOUS");
   }
   dxf+=pair(0,"ENDTAB")+pair(0,"ENDSEC");
   dxf+=pair(0,"SECTION")+pair(2,"ENTITIES");
@@ -1109,6 +1101,32 @@ $("projectFile").onchange=async event=>{
     status("Project error: "+error.message);
   }
 };
+
+document.querySelectorAll("[data-tab]").forEach(t=>t.onclick=()=>{
+  document.querySelectorAll("[data-tab]").forEach(o=>o.classList.toggle("active",o===t));
+  document.querySelectorAll("[data-panel]").forEach(p=>p.hidden=p.dataset.panel!==t.dataset.tab);
+});
+$("uploadBtn").onclick=()=>$("file").click();
+$("newBtn").onclick=()=>{ if(confirm("Start a new drawing? Unsaved work is lost.")) location.reload(); };
+$("explodeBtn").onclick=explode;
+function toggle(name) { aids[name]=!aids[name]; $(name+"Btn").classList.toggle("active",aids[name]); snapMark=null; draw(); }
+["grid","ortho","snap"].forEach(n=>$(n+"Btn").onclick=()=>toggle(n));
+document.addEventListener("keydown",e=>{
+  const n={F3:"snap",F7:"grid",F8:"ortho"}[e.key];
+  if(n) { e.preventDefault(); toggle(n); }
+});
+canvas.addEventListener("pointerleave",()=>{ cursor=snapMark=null; draw(); });
+const box='M4 6h16v12H4z', ICONS={line:'M4 20L20 4',poly:'M3 18l6-10 6 7 6-11',rect:box,circle:'M12 4a8 8 0 100 16 8 8 0 000-16',
+finishBtn:'M4 13l5 5L20 6',select:'M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3',
+eraser:'M4 15l9-9 7 7-6 6H8zM9 10l7 7',joinBtn:'M3 18l8-8M13 10l8 8M9 8h6v4H9z',explodeBtn:'M12 3v5M12 16v5M3 12h5M16 12h5M6 6l3 3M15 15l3 3',
+deleteBtn:'M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13',window:'M4 6h4M11 6h3M17 6h3v4M20 14v4h-4M13 18h-3M7 18H4v-4M4 11V6',deselectBtn:'M6 6l12 12M18 6L6 18',
+pan:'M7 12V6h3v5V4h3v7V5h3v8l3-2-3 9H9z',zoomIn:'M10 4a6 6 0 100 12 6 6 0 000-12M15 15l5 5M7 10h6M10 7v6',zoomOut:'M10 4a6 6 0 100 12 6 6 0 000-12M15 15l5 5M7 10h6',
+fitBtn:'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',uploadBtn:'M12 16V4M7 9l5-5 5 5M4 20h16',analyze:'M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4M7 12h10',
+crop:'M7 3v14h14M3 7h14v14',wipe:'M14 4l6 6-8 8-6-6zM6 12c-3 2-1 6-3 8 3 0 6 0 9-2',wipebox:box+'M4 14l8-8M10 18l10-10',
+text:'M5 6V4h14v2M12 4v16M9 20h6',ocrBtn:'M4 8V4h4M16 4h4v4M4 16v4h4M20 16v4h-4M9 8h6M12 8v8',calibrate:'M3 16L16 3l5 5L8 21zM8 11l2 2M11 8l2 2',
+dist:'M4 8v8M20 8v8M4 12h16M7 9l-3 3 3 3M17 9l3 3-3 3',origin:'M5 3v16h16M5 19l7-7',exportBtn:'M12 4v12M7 11l5 5 5-5M4 20h16'};
+document.querySelectorAll(".ribbon button").forEach(b=>
+  b.insertAdjacentHTML("afterbegin",`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[b.dataset.mode||b.id]}"/></svg>`));
 
 new ResizeObserver(resize).observe(canvas.parentElement);
 resize();
