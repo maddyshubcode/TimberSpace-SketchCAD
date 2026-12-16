@@ -26,6 +26,16 @@ canvas{width:100%;height:100%;display:block;cursor:crosshair;touch-action:none}
 small{color:#94a3b8;display:block;line-height:1.5;margin-top:12px}
 hr{border:0;border-top:1px solid #334155;margin:18px 0}
 @media(max-width:900px){.layout{grid-template-columns:1fr}.canvasbox{height:55vh}}
+html,body{height:100%;overflow:hidden}
+body{display:flex;flex-direction:column}
+header{padding:6px 14px}h1{font-size:18px;margin:0}header p,section small{display:none}
+.layout{flex:1;min-height:0;grid-template-rows:minmax(0,1fr);padding:8px;gap:8px}
+.panel{overflow:auto;min-height:0;padding:10px}
+section{display:flex;flex-direction:column;min-height:0;min-width:0}
+.canvasbox{flex:1;height:auto;min-height:0}
+#status{padding:5px 0;max-height:48px;overflow:auto}
+#cmd{font-family:monospace}
+@media(max-width:900px){.layout{grid-template-rows:25% 50% 25%}.canvasbox{height:auto}}
 </style>
 </head>
 <body>
@@ -72,6 +82,12 @@ hr{border:0;border-top:1px solid #334155;margin:18px 0}
 <button data-mode="calibrate">Set Scale</button>
 </div>
 
+<button data-mode="text">Text</button>
+<button data-mode="crop">Crop image</button>
+<button data-mode="wipe">White brush</button>
+<button data-mode="wipebox">White box</button>
+<button id="joinBtn">Join</button>
+<button id="ocrBtn">Recognize text</button>
 <button id="finishBtn">Finish</button>
 <button id="undoBtn">Undo</button>
 <button id="redoBtn">Redo</button>
@@ -99,6 +115,7 @@ hr{border:0;border-top:1px solid #334155;margin:18px 0}
 <div id="status" role="status" aria-live="polite">
 Upload a PDF or image to begin.
 </div>
+<input id="cmd" autocomplete="off" aria-label="Command" placeholder="Type a command (HELP for list), then Enter">
 <small>
 Drag left to right: select objects fully inside. Drag right to left: select anything touched. Shift adds. Wheel zooms; middle-drag or Space+drag pans. Ctrl+Z undo, Ctrl+Y redo, Delete, Esc.
 </small>
@@ -115,6 +132,7 @@ Drag left to right: select objects fully inside. Drag right to left: select anyt
 <option>COLUMNS</option>
 <option>FOOTINGS</option>
 <option>GRID</option>
+<option>TEXT</option>
 </select>
 <button id="applyLayer">Apply Layer</button>
 
@@ -158,19 +176,21 @@ let windowStart = null, windowEnd = null;
 let scale = 1, calibrated = false;
 let history = [], future = [];
 let view = {z:1,x:0,y:0};
+let origin = null, pageText = [], curPl = null, unitsWas = "4", lastCmd = "", brush = 12;
+const PER_INCH = {4:25.4,1:1,2:1/12,6:.0254};
 let panning = null, erasing = null, spaceDown = false;
-const LAYERS = ["GEOMETRY","WALLS","BEAMS","COLUMNS","FOOTINGS","GRID"];
+const LAYERS = ["GEOMETRY","WALLS","BEAMS","COLUMNS","FOOTINGS","GRID","TEXT"];
 
 function status(text) {
   $("status").textContent = text;
 }
 
 function snapshot() {
-  return JSON.stringify({entities,scale,calibrated});
+  return {img:image, j:JSON.stringify({entities,scale,calibrated,origin,pageText,W,H,unitsWas})};
 }
 function saveHistory() {
   history.push(snapshot());
-  if (history.length > 100) history.shift();
+  if (history.length > 30) history.shift();
   future = [];
 }
 function showScale() {
@@ -180,8 +200,9 @@ function showScale() {
 function step(from,to,label) {
   if(!from.length) return status("Nothing to "+label+".");
   to.push(snapshot());
-  ({entities,scale,calibrated} = JSON.parse(from.pop()));
-  selected.clear(); start=null; showScale(); updateSelection();
+  const h=from.pop(); image=h.img;
+  ({entities,scale,calibrated,origin,pageText,W,H,unitsWas} = JSON.parse(h.j));
+  $("units").value=unitsWas; selected.clear(); start=curPl=null; showScale(); updateSelection();
   status(label+" done.");
 }
 function zoomAt(k,cx=canvas.clientWidth/2,cy=canvas.clientHeight/2) {
@@ -221,18 +242,42 @@ function imagePoint(event) {
   };
 }
 
+function copyImage(src,x,y,w,h) {
+  const c=document.createElement("canvas"); c.width=w; c.height=h;
+  const g=c.getContext("2d"); g.fillStyle="white"; g.fillRect(0,0,w,h);
+  g.drawImage(src,-x,-y);
+  return c;
+}
+const points = e => e.pts || [e.a,e.b];
+function segments(e) {
+  if(e.type==="line") return [[e.a,e.b]];
+  let c=e.pts, closed=e.closed;
+  if(e.type==="rect") { c=[e.a,{x:e.b.x,y:e.a.y},e.b,{x:e.a.x,y:e.b.y}]; closed=true; }
+  if(e.type==="text") {
+    const ux=e.b.x-e.a.x, uy=e.b.y-e.a.y, k=.6*e.text.length;
+    const end={x:e.a.x-uy*k,y:e.a.y+ux*k};
+    c=[e.a,end,{x:end.x+ux,y:end.y+uy},e.b]; closed=true;
+  }
+  const out=c.slice(1).map((p,i)=>[c[i],p]);
+  if(closed) out.push([c[c.length-1],c[0]]);
+  return out;
+}
 function drawEntity(e) {
-  const a = screenPoint(e.a), b = screenPoint(e.b);
+  const a=screenPoint(points(e)[0]);
   ctx.beginPath();
-
-  if(e.type === "line") {
-    ctx.moveTo(a.x,a.y);
-    ctx.lineTo(b.x,b.y);
-  } else if(e.type === "rect") {
-    ctx.rect(Math.min(a.x,b.x),Math.min(a.y,b.y),
-      Math.abs(b.x-a.x),Math.abs(b.y-a.y));
-  } else if(e.type === "circle") {
+  if(e.type==="circle") {
+    const b=screenPoint(e.b);
     ctx.arc(a.x,a.y,Math.hypot(b.x-a.x,b.y-a.y),0,Math.PI*2);
+  } else if(e.type==="text") {
+    const b=screenPoint(e.b);
+    ctx.save(); ctx.translate(a.x,a.y);
+    ctx.rotate(Math.atan2(b.y-a.y,b.x-a.x)+Math.PI/2);
+    ctx.font=Math.hypot(b.x-a.x,b.y-a.y)+"px Arial";
+    ctx.fillStyle=ctx.strokeStyle; ctx.fillText(e.text,0,0); ctx.restore();
+    return;
+  } else for(const [p,q] of segments(e)) {
+    const m=screenPoint(p), n=screenPoint(q);
+    ctx.moveTo(m.x,m.y); ctx.lineTo(n.x,n.y);
   }
   ctx.stroke();
 }
@@ -258,7 +303,7 @@ function draw() {
 
   if(selected.size === 1) {
     const e = entities[[...selected][0]];
-    if(e) for(const p of [e.a,e.b]) {
+    if(e) for(const p of points(e)) {
       const s = screenPoint(p);
       ctx.fillStyle = "#38bdf8";
       ctx.fillRect(s.x-5,s.y-5,10,10);
@@ -303,7 +348,8 @@ function updateSelection() {
 }
 
 function resetDrawing(source) {
-  image=source;
+  image=copyImage(source,0,0,source.width,source.height);
+  origin=null; pageText=[]; curPl=null;
   W=source.width;
   H=source.height;
   entities=[];
@@ -331,6 +377,11 @@ async function renderPdfPage(number) {
       canvasContext:offscreen.getContext("2d"),viewport
     }).promise;
     resetDrawing(offscreen);
+    const content=await page.getTextContent();
+    pageText=content.items.filter(i=>i.str.trim()).map(i=>{
+      const t=pdfjsLib.Util.transform(viewport.transform,i.transform);
+      return {type:"text",text:i.str,layer:"TEXT",a:{x:t[4],y:t[5]},b:{x:t[4]+t[2],y:t[5]+t[3]}};
+    });
     status("PDF page loaded. Click Analyze Drawing.");
   } catch(error) {
     status("PDF error: "+error.message);
@@ -493,6 +544,7 @@ $("analyze").onclick=()=>{
 
 function setMode(newMode) {
   mode=newMode;
+  curPl=null;
   start=null;
   windowStart=null;
   windowEnd=null;
@@ -521,38 +573,10 @@ function lineDistance(p,a,b) {
 }
 
 function hitTest(p,e) {
-  const tolerance=10/mapping().f;
-  if(e.type==="line")
-    return lineDistance(p,e.a,e.b)<tolerance;
-
-  if(e.type==="circle") {
-    const radius=Math.hypot(
-      e.b.x-e.a.x,e.b.y-e.a.y
-    );
-    return Math.abs(
-      Math.hypot(p.x-e.a.x,p.y-e.a.y)-radius
-    )<tolerance;
-  }
-
-  if(e.type==="rect") {
-    const a=e.a,b=e.b;
-    const corners=[
-      {x:a.x,y:a.y},{x:b.x,y:a.y},
-      {x:b.x,y:b.y},{x:a.x,y:b.y}
-    ];
-    for(let i=0;i<4;i++) {
-      if(lineDistance(
-        p,corners[i],corners[(i+1)%4]
-      )<tolerance) return true;
-    }
-  }
-  return false;
-}
-
-function segments(e) {
-  if(e.type==="line") return [[e.a,e.b]];
-  const c=[e.a,{x:e.b.x,y:e.a.y},e.b,{x:e.a.x,y:e.b.y}];
-  return c.map((p,i)=>[p,c[(i+1)%4]]);
+  const tol=10/mapping().f;
+  if(e.type==="circle")
+    return Math.abs(Math.hypot(p.x-e.a.x,p.y-e.a.y)-Math.hypot(e.b.x-e.a.x,e.b.y-e.a.y))<tol;
+  return segments(e).some(([a,b])=>lineDistance(p,a,b)<tol);
 }
 function segmentInBox(a,b,x1,y1,x2,y2) {
   let t0=0,t1=1;
@@ -579,7 +603,7 @@ function selectWindow(a,b,add) {
       hit=crossing?near<=r&&far>=r:full;
     } else {
       hit=crossing?segments(e).some(([p,q])=>segmentInBox(p,q,x1,y1,x2,y2)):
-        inside(e.a.x,e.a.y)&&inside(e.b.x,e.b.y);
+        points(e).every(q=>inside(q.x,q.y));
     }
     if(hit) selected.add(i);
   });
@@ -608,6 +632,15 @@ canvas.addEventListener("pointerdown",event=>{
     panning={x:event.clientX,y:event.clientY};
     return;
   }
+  document.activeElement.blur();
+  if(mode==="wipe") { saveHistory(); image=copyImage(image||canvas,0,0,W,H); erasing={brush:p}; wipe(p); return; }
+  if(mode==="wipebox"||mode==="crop") { windowStart=windowEnd=p; return; }
+  if(mode==="text") {
+    const t=prompt("Text:"); if(!t) return;
+    const h=Number($("known").value)>0&&calibrated?(Number(prompt("Text height in drawing units:",(12*scale).toFixed(2)))||12*scale)/scale:14;
+    saveHistory(); entities.push({type:"text",text:t,a:p,b:{x:p.x,y:p.y-h},layer:$("layer").value}); draw(); return;
+  }
+  if(mode==="origin") { saveHistory(); origin=p; setMode("select"); return status("0,0 set."); }
   if(mode==="eraser") { erasing={saved:false}; eraseAt(p); return; }
   if(mode==="select"||mode==="window") {
     const i=mode==="select"?findAt(p):-1;
@@ -620,7 +653,7 @@ canvas.addEventListener("pointerdown",event=>{
     updateSelection();
     let handle="all";
     const e=entities[i], tol=10/mapping().f;
-    if(selected.size===1) {
+    if(selected.size===1&&!e.pts) {
       if(Math.hypot(p.x-e.a.x,p.y-e.a.y)<tol) handle="a";
       else if(Math.hypot(p.x-e.b.x,p.y-e.b.y)<tol) handle="b";
     }
@@ -630,20 +663,29 @@ canvas.addEventListener("pointerdown",event=>{
   if(!start) { start=p; hover=p; draw(); return; }
   const length=Math.hypot(p.x-start.x,p.y-start.y);
   if(length<1) return;
+  if(mode==="dist") {
+    status("Distance: "+(length*scale).toFixed(3)+" "+$("units").selectedOptions[0].text+(calibrated?"":" (not calibrated)"));
+    start=null; return draw();
+  }
   if(mode==="calibrate") {
-    const known=Number($("known").value);
-    if(!(known>0)) return status("Enter a positive known dimension.");
-    saveHistory();
-    scale=known/length; calibrated=true; start=null;
-    showScale(); status("Scale calibrated."); draw();
+    const known=parseLength(prompt("Real length between the two points (e.g. 3000, 3m, 12'-6\")"));
+    start=null;
+    if(!(known>0)) { draw(); return status("Calibration cancelled: length not understood."); }
+    saveHistory(); scale=known/length; calibrated=true;
+    showScale(); status("Scale calibrated. Check another dimension with DI."); draw();
     return;
   }
   saveHistory();
-  entities.push({type:mode==="rect"||mode==="circle"?mode:"line",
-    a:{...start},b:{...p},layer:$("layer").value,auto:false});
+  if(mode==="poly"&&curPl&&entities.includes(curPl)) curPl.pts.push({...p});
+  else {
+    const e=mode==="poly"?{type:"pline",pts:[{...start},{...p}]}:
+      {type:mode==="rect"||mode==="circle"?mode:"line",a:{...start},b:{...p}};
+    e.layer=$("layer").value;
+    entities.push(e);
+    curPl=mode==="poly"?e:null;
+  }
   start=mode==="poly"?{...p}:null;
   selected.clear();
-  selected.add(entities.length-1);
   updateSelection();
 });
 
@@ -655,7 +697,7 @@ canvas.addEventListener("pointermove",event=>{
   }
   const p=imagePoint(event);
   hover=p;
-  if(erasing) return eraseAt(p);
+  if(erasing) return erasing.brush?wipe(p):eraseAt(p);
   if(windowStart) windowEnd=p;
   if(dragging) {
     const dx=p.x-dragging.last.x, dy=p.y-dragging.last.y;
@@ -664,7 +706,7 @@ canvas.addEventListener("pointermove",event=>{
       saveHistory(); dragging.saved=true;
     }
     const move=q=>{q.x+=dx;q.y+=dy;};
-    if(dragging.handle==="all") selected.forEach(i=>{move(entities[i].a);move(entities[i].b);});
+    if(dragging.handle==="all") selected.forEach(i=>points(entities[i]).forEach(move));
     else move(entities[dragging.index][dragging.handle]);
     dragging.last=p;
   }
@@ -672,7 +714,8 @@ canvas.addEventListener("pointermove",event=>{
 });
 
 function endPointer(event) {
-  if(windowStart&&event.type==="pointerup") {
+  if(windowStart&&event.type==="pointerup"&&(mode==="crop"||mode==="wipebox")) editImage(windowStart,windowEnd);
+  else if(windowStart&&event.type==="pointerup") {
     if(Math.hypot(windowEnd.x-windowStart.x,windowEnd.y-windowStart.y)*mapping().f>3)
       selectWindow(windowStart,windowEnd,event.shiftKey);
     else if(!event.shiftKey) { selected.clear(); updateSelection(); }
@@ -690,20 +733,21 @@ canvas.addEventListener("wheel",event=>{
 document.addEventListener("keydown",event=>{
   if(/INPUT|SELECT/.test(event.target.tagName)) return;
   const k=event.key.toLowerCase(), ctrl=event.ctrlKey||event.metaKey;
-  if(k===" ") { event.preventDefault(); spaceDown=true; }
+  if(ctrl&&k==="a") { event.preventDefault(); entities.forEach((e,i)=>selected.add(i)); updateSelection(); }
   else if(ctrl&&k==="z"&&!event.shiftKey) { event.preventDefault(); $("undoBtn").click(); }
   else if(ctrl&&(k==="y"||k==="z")) { event.preventDefault(); $("redoBtn").click(); }
   else if(k==="delete"||k==="backspace") { event.preventDefault(); $("deleteBtn").click(); }
-  else if(k==="escape") { start=null; selected.clear(); updateSelection(); }
+  else if(k==="escape") { start=curPl=null; setMode("select"); selected.clear(); updateSelection(); }
+  else if(k==="enter"||k===" ") { event.preventDefault(); run(""); }
+  else if(!ctrl&&/^[a-z]$/.test(k)) $("cmd").focus();
 });
-document.addEventListener("keyup",e=>{ if(e.key===" ") spaceDown=false; });
 $("redoBtn").onclick=()=>step(future,history,"Redo");
 $("zoomIn").onclick=()=>zoomAt(1.3);
 $("zoomOut").onclick=()=>zoomAt(1/1.3);
 $("fitBtn").onclick=()=>{ view={z:1,x:0,y:0}; draw(); };
 
 $("finishBtn").onclick=()=>{
-  start=null;
+  start=curPl=null;
   draw();
 };
 
@@ -741,13 +785,166 @@ $("applyLayer").onclick=()=>{
 
 $("opacity").oninput=draw;
 
+// IMAGE EDITING
+function wipe(p) {
+  const g=image.getContext("2d"), q=erasing.brush;
+  g.strokeStyle="white"; g.lineCap="round"; g.lineWidth=brush/mapping().f;
+  g.beginPath(); g.moveTo(q.x,q.y); g.lineTo(p.x+.01,p.y); g.stroke();
+  erasing.brush=p; draw();
+}
+function editImage(a,b) {
+  if(!image) return status("Upload a drawing first.");
+  const x=Math.max(0,Math.round(Math.min(a.x,b.x))), y=Math.max(0,Math.round(Math.min(a.y,b.y)));
+  const w=Math.min(W,Math.round(Math.max(a.x,b.x)))-x, h=Math.min(H,Math.round(Math.max(a.y,b.y)))-y;
+  if(w<5||h<5) return;
+  saveHistory();
+  if(mode==="wipebox") {
+    image=copyImage(image,0,0,W,H);
+    const g=image.getContext("2d"); g.fillStyle="white"; g.fillRect(x,y,w,h);
+    return;
+  }
+  image=copyImage(image,x,y,w,h);
+  const shift=q=>{q.x-=x;q.y-=y;};
+  entities.concat(pageText).forEach(e=>points(e).forEach(shift));
+  if(origin) shift(origin);
+  W=w; H=h; view={z:1,x:0,y:0}; setMode("select");
+  status("Image cropped. Scale is unchanged.");
+}
+
+// TEXT RECOGNITION
+async function recognizeText() {
+  if(!image) return status("Upload a drawing first.");
+  let found=pageText;
+  try {
+    if(!found.length) {
+      status("Reading text from the image (first run downloads the OCR engine)...");
+      if(!window.Tesseract) await new Promise((ok,no)=>{
+        const t=document.createElement("script");
+        t.src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
+        t.onload=ok; t.onerror=()=>no(Error("OCR library did not load"));
+        document.head.append(t);
+      });
+      const worker=await Tesseract.createWorker("eng");
+      const {data}=await worker.recognize(image);
+      await worker.terminate();
+      found=data.lines.filter(l=>l.confidence>50&&l.text.trim()).map(l=>({
+        type:"text",text:l.text.trim(),layer:"TEXT",
+        a:{x:l.bbox.x0,y:l.bbox.y1},b:{x:l.bbox.x0,y:l.bbox.y0}}));
+    }
+    saveHistory();
+    entities=entities.filter(e=>!e.ocr).concat(found.map(e=>({...structuredClone(e),ocr:true})));
+    selected.clear(); updateSelection();
+    status(found.length+" text items added. Check every dimension; fix one by selecting it and typing ED.");
+  } catch(error) { status("Text recognition failed: "+error.message); }
+}
+
+// JOIN / EXPLODE
+function join(tol=8) {
+  const pick=(selected.size?[...selected]:entities.map((e,i)=>i)).map(i=>entities[i])
+    .filter(e=>e.type==="line"||(e.type==="pline"&&!e.closed));
+  const near=(p,q)=>Math.hypot(p.x-q.x,p.y-q.y)<=tol;
+  const left=[...pick], made=[];
+  while(left.length) {
+    const first=left.shift();
+    let c=points(first).map(p=>({...p})), grew=true;
+    while(grew) {
+      grew=false;
+      for(let i=0;i<left.length;i++) {
+        if(left[i].layer!==first.layer) continue;
+        let d=points(left[i]).map(p=>({...p}));
+        const end=c[c.length-1];
+        if(near(end,d[0])) c.push(...d.slice(1));
+        else if(near(end,d[d.length-1])) c.push(...d.reverse().slice(1));
+        else if(near(c[0],d[d.length-1])) c.unshift(...d.slice(0,-1));
+        else if(near(c[0],d[0])) c.unshift(...d.reverse().slice(0,-1));
+        else continue;
+        left.splice(i,1); grew=true; break;
+      }
+    }
+    const closed=c.length>3&&near(c[0],c[c.length-1]);
+    if(closed) c.pop();
+    made.push(c.length===2?first:{type:"pline",pts:c,closed,layer:first.layer});
+  }
+  if(made.length===pick.length) return status("Nothing to join: no ends within "+tol+" pixels.");
+  saveHistory();
+  entities=entities.filter(e=>!pick.includes(e)).concat(made);
+  selected.clear(); updateSelection();
+  status("Joined "+pick.length+" objects into "+made.length+".");
+}
+function explode() {
+  if(!selected.size) return status("Select objects first.");
+  saveHistory();
+  entities=entities.flatMap((e,i)=>selected.has(i)&&(e.pts||e.type==="rect")?
+    segments(e).map(([a,b])=>({type:"line",a:{...a},b:{...b},layer:e.layer})):[e]);
+  selected.clear(); updateSelection();
+}
+
+// SCALE
+function parseLength(text) {
+  const t=String(text||"").trim().toLowerCase(), u=$("units").value;
+  const num=v=>v.split(/[\s-]+/).filter(Boolean).reduce((sum,x)=>{
+    const [n,d]=x.split("/"); return sum+(d?n/d:Number(n));},0);
+  let m=t.match(/^(?:([\d.]+)\s*')?\s*-?\s*(?:([\d.\s\/-]+)")?$/);
+  if(m&&(m[1]||m[2])) return (12*Number(m[1]||0)+num(m[2]||""))*PER_INCH[u];
+  m=t.match(/^([\d.]+)\s*(mm|cm|m)?$/);
+  if(!m) return NaN;
+  if(!m[2]) return Number(m[1]);
+  return Number(m[1])*{mm:1,cm:10,m:1000}[m[2]]/25.4*PER_INCH[u];
+}
+$("units").onchange=()=>{
+  const u=$("units").value;
+  if(calibrated) scale*=PER_INCH[u]/PER_INCH[unitsWas];
+  unitsWas=u; showScale();
+};
+function plotScale(n) {
+  if(!pdfDocument||!(n>0)) return status("Use PS 100 for a 1:100 PDF drawing (PDF only).");
+  saveHistory(); scale=n/144*PER_INCH[$("units").value]; calibrated=true; showScale();
+  status("Set to 1:"+n+". Check one known dimension with DI.");
+}
+
+// COMMAND LINE
+const tool=m=>()=>setMode(m), press=id=>()=>$(id).click();
+const COMMANDS={
+  "L LINE":tool("line"),"PL PLINE":tool("poly"),"REC RECTANG":tool("rect"),"C CIRCLE":tool("circle"),
+  "M MOVE SEL":tool("select"),"E ERASE":()=>selected.size?$("deleteBtn").click():setMode("eraser"),
+  "J JOIN":n=>join(Number(n)||8),"X EXPLODE":explode,"U UNDO":press("undoBtn"),"REDO":press("redoBtn"),
+  "P PAN":tool("pan"),"Z ZOOM":a=>a==="IN"?zoomAt(1.3):a==="OUT"?zoomAt(1/1.3):$("fitBtn").click(),
+  "T DT TEXT":tool("text"),"ED":()=>{
+    const e=entities[[...selected][0]];
+    if(!e||e.type!=="text") return status("Select one text object first.");
+    const t=prompt("Edit text:",e.text); if(t) { saveHistory(); entities[[...selected][0]].text=t; draw(); }
+  },
+  "CAL":tool("calibrate"),"PS":n=>plotScale(Number(n)),"DI DIST":tool("dist"),"OR ORIGIN":tool("origin"),
+  "LA LAYER":n=>{ if(n) $("layer").value=n; if(selected.size) $("applyLayer").click(); },
+  "CROP":tool("crop"),"WIPE":n=>{ brush=Number(n)||brush; setMode("wipe"); },"WB WIPEBOX":tool("wipebox"),
+  "DET DETECT":press("analyze"),"OCR":recognizeText,"DXF":press("exportBtn"),
+  "SAVE":press("saveBtn"),"OPEN":press("openBtn"),
+  "HELP":()=>alert(Object.keys(COMMANDS).join("\n"))
+};
+function run(line) {
+  const [name,arg]=(line.trim()||lastCmd).toUpperCase().split(/\s+/);
+  const key=Object.keys(COMMANDS).find(k=>k.split(" ").includes(name));
+  if(!key) return status(name?"Unknown command: "+name+" (type HELP)":"");
+  lastCmd=line.trim()||lastCmd; status("Command: "+name); COMMANDS[key](arg);
+}
+$("cmd").onkeydown=event=>{
+  if(event.key==="Escape") { event.target.value=""; event.target.blur(); setMode("select"); }
+  if(event.key!=="Enter"&&event.key!==" ") return;
+  const v=event.target.value.trim();
+  if(event.key===" "&&/^(PS|LA|LAYER|Z|ZOOM|J|JOIN|WIPE)$/i.test(v)) return;
+  event.preventDefault(); event.target.value=""; event.target.blur(); run(v);
+};
+$("joinBtn").onclick=()=>join();
+$("ocrBtn").onclick=recognizeText;
+
 // DXF EXPORT
 function pair(code,value) {
   return code+"\n"+value+"\n";
 }
 
 function cadPoint(p) {
-  return [p.x*scale,(H-p.y)*scale];
+  const o=origin||{x:0,y:H};
+  return [(p.x-o.x)*scale,(o.y-p.y)*scale];
 }
 
 function download(name,content,type) {
@@ -778,7 +975,7 @@ $("exportBtn").onclick=()=>{
   dxf+=pair(0,"TABLE")+pair(2,"LTYPE")+pair(70,1);
   dxf+=pair(0,"LTYPE")+pair(2,"CONTINUOUS")+pair(70,0)+pair(3,"Solid line")+pair(72,65)+pair(73,0)+pair(40,0);
   dxf+=pair(0,"ENDTAB");
-  dxf+=pair(0,"TABLE")+pair(2,"LAYER")+pair(70,6);
+  dxf+=pair(0,"TABLE")+pair(2,"LAYER")+pair(70,7);
 
   const layers=LAYERS;
   for(const layer of layers) {
@@ -803,6 +1000,24 @@ $("exportBtn").onclick=()=>{
     const layer=e.layer||"GEOMETRY";
 
     if(e.type==="line") addLine(e.a,e.b,layer);
+
+    if(e.type==="pline") {
+      dxf+=pair(0,"POLYLINE")+pair(8,layer)+pair(66,1)+pair(10,0)+pair(20,0)+pair(30,0)+pair(70,e.closed?1:0);
+      for(const p of e.pts) {
+        const [x,y]=cadPoint(p);
+        dxf+=pair(0,"VERTEX")+pair(8,layer)+pair(10,x.toFixed(6))+pair(20,y.toFixed(6))+pair(30,0);
+      }
+      dxf+=pair(0,"SEQEND")+pair(8,layer);
+    }
+
+    if(e.type==="text") {
+      const [x,y]=cadPoint(e.a), [u,v]=cadPoint(e.b);
+      const value=e.text.replace(/[\r\n]+/g," ").replace(/[^\x20-\x7e]/g,
+        c=>"\\U+"+c.charCodeAt(0).toString(16).toUpperCase().padStart(4,"0"));
+      dxf+=pair(0,"TEXT")+pair(8,layer)+pair(10,x.toFixed(6))+pair(20,y.toFixed(6))+pair(30,0);
+      dxf+=pair(40,Math.hypot(u-x,v-y).toFixed(6))+pair(1,value);
+      dxf+=pair(50,(Math.atan2(v-y,u-x)*180/Math.PI-90).toFixed(3));
+    }
 
     if(e.type==="rect") {
       const a=e.a,b=e.b;
@@ -839,7 +1054,7 @@ $("saveBtn").onclick=()=>{
     "TimberSpace_Project.json",
     JSON.stringify({
       version:1,W,H,scale,calibrated,
-      entities,units:$("units").value
+      entities,origin,units:$("units").value
     },null,2),
     "application/json"
   );
@@ -862,9 +1077,10 @@ $("projectFile").onchange=async event=>{
       throw Error("Invalid project.");
 
     const valid=project.entities.every(e=>
-      ["line","rect","circle"].includes(e.type)&&
-      e.a&&e.b&&
-      [e.a.x,e.a.y,e.b.x,e.b.y].every(Number.isFinite)
+      ["line","rect","circle","pline","text"].includes(e.type)&&
+      (e.type==="pline"?Array.isArray(e.pts)&&e.pts.length>1:e.a&&e.b)&&
+      (e.type!=="text"||typeof e.text==="string")&&
+      points(e).every(p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y))
     );
     if(!valid) throw Error("Invalid geometry.");
 
@@ -877,7 +1093,8 @@ $("projectFile").onchange=async event=>{
     scale=Number.isFinite(project.scale)&&project.scale>0
       ?project.scale:1;
     calibrated=!!project.calibrated;
-    image=null;
+    image=null; pageText=[]; curPl=null;
+    origin=project.origin&&Number.isFinite(project.origin.x)&&Number.isFinite(project.origin.y)?project.origin:null;
     selected.clear();
     history=[];
     $("scaleInfo").textContent=
@@ -885,6 +1102,7 @@ $("projectFile").onchange=async event=>{
       " drawing units";
     if(["1","2","4","6"].includes(project.units))
       $("units").value=project.units;
+    unitsWas=$("units").value;
     updateSelection();
     status("Project opened successfully.");
   } catch(error) {
@@ -892,7 +1110,7 @@ $("projectFile").onchange=async event=>{
   }
 };
 
-window.addEventListener("resize",resize);
+new ResizeObserver(resize).observe(canvas.parentElement);
 resize();
 </script>
 </body>
