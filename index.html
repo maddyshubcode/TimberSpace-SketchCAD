@@ -74,6 +74,7 @@ dialog header b{flex:1;font-size:14px}
 
 <div class="ribbon" data-panel="file" hidden>
 <div class="group"><div><button id="openBtn">Open job</button><button id="saveBtn">Save job</button></div><span>Job</span></div>
+<div class="group"><div><button id="folderBtn">DXF folder</button></div><span>Auto update</span></div>
 </div>
 <div class="ribbon" data-panel="home">
 <div class="group"><div><button id="undoBtn">Undo</button><button id="redoBtn">Redo</button></div><span>History</span></div>
@@ -98,16 +99,18 @@ dialog header b{flex:1;font-size:14px}
 <aside>
 <h3>Properties</h3>
 <p id="selectedInfo">Nothing selected</p>
-<label class="row">Layer<select id="layer"><option>GEOMETRY</option><option>WALLS</option><option>BEAMS</option><option>COLUMNS</option><option>FOOTINGS</option><option>GRID</option><option>TEXT</option></select></label>
+<label class="row">Layer<select id="layer"><option>STUD</option><option>TEXT</option><option>ROOF</option><option>POST</option><option>BEAM</option></select></label>
 <div class="row"><span></span><button id="applyLayer">Apply to selection</button></div>
 <h3>Drawing</h3>
-<label class="row">Units<select id="units"><option value="4">Millimeters</option><option value="1">Inches</option><option value="2">Feet</option><option value="6">Meters</option></select></label>
+<label class="row">DXF name<input id="dxfName" value="PROJECT NO." maxlength="60"></label>
+<p>Units: architectural (feet and inches), to 1/8"</p>
+<select id="units" hidden><option value="1">Inches</option></select>
 <p id="scaleInfo">Scale not calibrated.</p><p id="count">0 entities</p>
 <h3>Underlay and detection</h3>
 <div id="pdfControls" hidden><label class="row">PDF page<select id="page"></select></label></div>
 <label class="row">Visibility<input type="range" id="opacity" min="0" max="100" value="60"></label>
 <label class="row">Darkness<input type="range" id="threshold" min="40" max="230" value="150"></label>
-<label class="row">Min. length<input type="number" id="minLength" value="35" min="10"></label>
+<input type="hidden" id="minLength" value="35">
 <p>Verify all dimensions before structural use. For DWG, open the DXF in AutoCAD and use Save As.</p>
 <input type="file" id="file" accept=".pdf,.png,.jpg,.jpeg,.webp" hidden>
 <input type="file" id="projectFile" accept=".dxf,.zip,.json" hidden>
@@ -129,6 +132,7 @@ dialog header b{flex:1;font-size:14px}
 </dialog>
 <dialog id="picker" aria-label="Choose PDF pages">
 <header><b id="pickCount"></b><button id="pickAll">Select all</button><button id="pickNone">Clear</button><button id="cancelPick">Cancel</button><button id="importBtn">Import</button></header>
+<label class="row">Project no. / DXF name<input id="pickName" maxlength="60"></label>
 <div id="thumbs"></div>
 </dialog>
 
@@ -149,15 +153,15 @@ let windowStart = null, windowEnd = null;
 let scale = 1, calibrated = false;
 let history = [], future = [];
 let view = {z:1,x:0,y:0};
-let turn = 0, origin = null, pageText = [], curPl = null, unitsWas = "4", lastCmd = "", brush = 12;
+let turn = 0, origin = null, pageText = [], curPl = null, unitsWas = "1", lastCmd = "", brush = 12;
 const PER_INCH = {4:25.4,1:1,2:1/12,6:.0254};
 let panning = null, erasing = null, spaceDown = false;
-const LAYERS = ["GEOMETRY","WALLS","BEAMS","COLUMNS","FOOTINGS","GRID","TEXT"];
+const LAYERS = ["STUD","TEXT","ROOF","POST","BEAM"];
 
 let cursor = null, snapMark = null;
 const aids = {grid:true, ortho:false, snap:true};
-const ACI = {GEOMETRY:7,WALLS:2,BEAMS:1,COLUMNS:6,FOOTINGS:3,GRID:8,TEXT:4};
-const COLORS = {GEOMETRY:"#ffffff",WALLS:"#ffe14d",BEAMS:"#ff6b6b",COLUMNS:"#ff7bff",FOOTINGS:"#59e36b",GRID:"#9aa4b2",TEXT:"#4fe3ff"};
+const ACI = {STUD:2,TEXT:4,ROOF:3,POST:6,BEAM:1};
+const COLORS = {STUD:"#ffe14d",TEXT:"#4fe3ff",ROOF:"#59e36b",POST:"#ff7bff",BEAM:"#ff6b6b"};
 function snapPoint(p) {
   snapMark=null;
   if(!["line","poly","rect","circle","calibrate","dist","origin"].includes(mode)) return p;
@@ -196,7 +200,7 @@ function step(from,to,label) {
   if(!from.length) return status("Nothing to "+label+".");
   to.push(snapshot());
   const h=from.pop(); image=h.img;
-  turn=0; ({entities,scale,calibrated,origin,pageText,W,H,unitsWas,turn=0} = JSON.parse(h.j));
+  turn=0; ({entities,scale,calibrated,origin,pageText,W,H,unitsWas,turn=0} = JSON.parse(h.j)); normalizeUnits();
   $("units").value=unitsWas; selected.clear(); start=curPl=null; showScale(); updateSelection();
   status(label+" done.");
 }
@@ -361,7 +365,7 @@ function updateSelection() {
 
   if(selected.size===1) {
     const e=entities[[...selected][0]];
-    if(e) $("layer").value=e.layer||"GEOMETRY";
+    if(e) $("layer").value=e.layer||"STUD";
   }
   draw();
 }
@@ -424,6 +428,7 @@ function idb(mode,action) {
 }
 async function stash() {
   if(!docKey||!pageNo) return;
+  await syncDxf();
   const key=docKey+"|"+pageNo, j=snapshot().j, img=image!==original?image:null;
   pages[pageNo]={j,img};
   const last=written[key];
@@ -443,6 +448,7 @@ async function showPage(n) {
   const saved=pages[n];
   if(saved) {
     ({entities,scale,calibrated,origin,pageText,W,H,unitsWas,turn=0}=JSON.parse(saved.j));
+    normalizeUnits(); entities.forEach(e=>addLayer(e.layer));
     image=saved.img||image; $("units").value=unitsWas;
     showScale(); updateSelection(); resize();
   } else {
@@ -480,7 +486,7 @@ function pickPages() {
   $("pickAll").onclick=()=>all(true);
   $("pickNone").onclick=()=>all(false);
   $("cancelPick").onclick=()=>dialog.close();
-  $("importBtn").onclick=()=>dialog.close("import");
+  $("importBtn").onclick=async()=>{ await chooseFolder(); dialog.close("import"); };
   count(); dialog.returnValue=""; dialog.showModal();
   (async()=>{
     for(let n=1;n<=total&&dialog.open;n++) {
@@ -499,6 +505,9 @@ function pickPages() {
 async function preparePages(file,job) {
   pages={}; written={}; pageNo=0;
   docKey=null;
+  let name="PROJECT NO.";
+  try { name=localStorage.getItem("smartcad-name|"+file.name+"|"+file.size)||job?.dxfName||name; } catch(error) {}
+  $("pickName").value=name;
   const chosen=job?job.pages:await pickPages();
   if(!chosen) {
     pdfDocument=null; $("pdfControls").hidden=true;
@@ -507,6 +516,7 @@ async function preparePages(file,job) {
   selectedPages=chosen; sourceFile=file;
   $("page").replaceChildren(...chosen.map(n=>new Option("Page "+n,n)));
   docKey=file.name+"|"+file.size;
+  setName($("pickName").value.trim()||"PROJECT NO.");
   const total=chosen.length;
   if(job) pages=job.data;
   else try {
@@ -525,7 +535,7 @@ async function preparePages(file,job) {
   await working(async()=>{
     let done=0;
     for(const n of selectedPages) {
-      if(!pages[n]) await showPage(n);
+      if(!pages[n]||dirHandle) await showPage(n);
       status("Prepared "+(++done)+" of "+total+" pages");
     }
     await showPage(selectedPages[0]);
@@ -536,10 +546,16 @@ $("page").onchange=event=>{
   const n=Number(event.target.value);
   working(async()=>{ await stash(); await showPage(n); status("Page "+n); });
 };
-const pageName=()=>"TimberSpace"+(docKey?"_page_"+String(pageNo).padStart(2,"0"):"_SmartCAD")+".dxf";
+const baseName=()=>$("dxfName").value.replace(/[\\\/:*?"<>|]/g,"_").trim()||"PROJECT NO.";
+const pageName=()=>baseName()+"_"+String(docKey?pageNo:1).padStart(2,"0")+".dxf";
+function setName(value) {
+  $("dxfName").value=value;
+  try { if(docKey) localStorage.setItem("smartcad-name|"+docKey,value); } catch(error) {}
+}
+$("dxfName").onchange=()=>{ setName(baseName()); status("DXF files are now named "+baseName()+"_01, _02 ... Files already written keep their old names."); };
 // OPEN DXF TO CONTINUE WORKING
 function addLayer(name) {
-  const layer=String(name||"GEOMETRY");
+  const layer=String(name||"STUD");
   if(!LAYERS.includes(layer)) { LAYERS.push(layer); $("layer").add(new Option(layer)); }
   return layer;
 }
@@ -591,7 +607,7 @@ function convertDxf(items,toPoint) {
 }
 async function openDxf(name,text) {
   const {meta,units,items}=readDxf(text);
-  const page=Number(name.match(/page_(\d+)/i)?.[1]);
+  const page=Number(name.match(/_(\d{2,3})\.dxf$/i)?.[1]);
   if(docKey&&page&&page!==pageNo) {
     if(!selectedPages.includes(page)) return status("Page "+page+" is not imported from this PDF.");
     await stash(); await showPage(page);
@@ -621,6 +637,7 @@ async function openDxf(name,text) {
   if(valid||!image) {
     $("units").value=unitsWas=dxfUnits;
     scale=s; calibrated=valid?!!meta.calibrated:true; origin=o;
+    normalizeUnits();
   }
   entities=out; selected.clear(); showScale(); updateSelection(); resize();
   status("Opened "+out.length+" objects from "+name+(skipped?". "+skipped+" unsupported objects (blocks, dimensions, hatches) were left out.":"."));
@@ -636,6 +653,52 @@ async function openFile(file) {
   await working(async()=>{ for(const n of names) await openDxf(n,await zip.file(n).async("string")); });
 }
 
+// LIVE DXF FILES: written into a folder the user chooses (Chrome or Edge)
+let dirHandle=null, lastDxf={}, writing=Promise.resolve();
+async function chooseFolder(change) {
+  if(!window.showDirectoryPicker) return status("Automatic DXF files need Chrome or Edge on a computer. Use Save job instead.");
+  if(dirHandle&&!change) return;
+  try {
+    dirHandle=await window.showDirectoryPicker({mode:"readwrite",id:"smartcad"});
+    lastDxf={};
+  } catch(error) { status("No folder chosen: DXF files are not being written. Use File, DXF folder."); }
+}
+function dxfText() {
+  let text="";
+  zipOut={file:(name,data)=>{ text=data; }};
+  try { $("exportBtn").click(); } finally { zipOut=null; }
+  return text;
+}
+function syncDxf() {
+  if(!dirHandle||!docKey||!pageNo||zipOut) return writing;
+  const folder=(sourceFile.name.replace(/\.pdf$/i,"").replace(/[\\\/:*?"<>|]/g,"_").replace(/[. ]+$/,""))||"SmartCAD";
+  const name=pageName(), path=folder+"/"+name, text=dxfText(), root=dirHandle;
+  writing=writing.then(async()=>{
+    try {
+      const dir=await root.getDirectoryHandle(folder,{create:true});
+      const handle=await dir.getFileHandle(name,{create:true});
+      const old=await (await handle.getFile()).text();
+      if(old&&!old.includes("SMARTCAD {")) return status(path+" was saved by another program, so it was not overwritten. Rename it to resume updates.");
+      if(lastDxf[path]===text&&old) return;
+      const out=await handle.createWritable();
+      await out.write(text); await out.close();
+      lastDxf[path]=text;
+      status("Updated "+root.name+"/"+path);
+    } catch(error) { status("Could not update "+path+": close it in other programs, or choose the folder again."); }
+  });
+  return writing;
+}
+$("folderBtn").onclick=async()=>{
+  await chooseFolder(true);
+  if(!dirHandle||!docKey) return;
+  await working(async()=>{
+    const current=pageNo;
+    for(const n of selectedPages) await showPage(n);
+    await showPage(current);
+    status("DXF files for "+selectedPages.length+" page(s) are in the folder "+dirHandle.name+".");
+  });
+};
+
 // JOB FILE: source PDF, one DXF per page, and the editing data
 function exportAll() {
   if(!docKey) return status("Attach a PDF first.");
@@ -646,7 +709,7 @@ function exportAll() {
     try {
       for(const n of selectedPages) { await showPage(n); $("exportBtn").click(); }
       const base=sourceFile.name.replace(/\.pdf$/i,"");
-      download(base+"_DXF.zip",await zipOut.generateAsync({type:"blob"}),"application/zip");
+      download(baseName()+"_DXF.zip",await zipOut.generateAsync({type:"blob"}),"application/zip");
     } finally { zipOut=null; }
     await showPage(current);
     status("Job saved: one DXF per page.");
@@ -669,7 +732,7 @@ async function openJob(file) {
       const d=JSON.parse(job.data[n]);
       if(!Number.isInteger(n)||!validEntities(d.entities)||!validEntities(d.pageText)||
          !(d.W>0&&d.H>0&&d.scale>0)||!PER_INCH[d.unitsWas]) throw Error("invalid job data");
-      d.entities.forEach(e=>{ if(!LAYERS.includes(e.layer)) e.layer="GEOMETRY"; });
+      d.entities.forEach(e=>{ if(!LAYERS.includes(e.layer)) e.layer="STUD"; });
       let img=null;
       const png=zip.file("edited_page_"+n+".png");
       if(png) {
@@ -830,7 +893,7 @@ $("analyze").onclick=()=>{
       }));
       join(hs,vs); join(vs,hs);
       const make=(x1,y1,x2,y2)=>({type:"line",a:{x:x1/ratio,y:y1/ratio},
-        b:{x:x2/ratio,y:y2/ratio},layer:"GEOMETRY",auto:true});
+        b:{x:x2/ratio,y:y2/ratio},layer:$("layer").value,auto:true});
       const found=hs.map(l=>make(l.s,l.c,l.e,l.c))
         .concat(vs.map(l=>make(l.c,l.s,l.c,l.e)));
       saveHistory();
@@ -938,8 +1001,8 @@ canvas.addEventListener("pointerdown",event=>{
   if(mode==="wipebox"||mode==="crop") { windowStart=windowEnd=p; return; }
   if(mode==="text") {
     const t=prompt("Text:"); if(!t) return;
-    const h=Number($("known").value)>0&&calibrated?(Number(prompt("Text height in drawing units:",(12*scale).toFixed(2)))||12*scale)/scale:14;
-    saveHistory(); entities.push({type:"text",text:t,a:p,b:{x:p.x,y:p.y-h},layer:$("layer").value}); draw(); return;
+    const h=Number($("known").value)>0&&calibrated?(parseLength(prompt("Text height:",arch(12*scale)))||12*scale)/scale:14;
+    saveHistory(); entities.push({type:"text",text:t,a:p,b:{x:p.x,y:p.y-h},layer:"TEXT"}); draw(); return;
   }
   if(mode==="origin") { saveHistory(); origin=p; setMode("select"); return status("0,0 set."); }
   if(mode==="eraser") { erasing={saved:false}; eraseAt(p); return; }
@@ -962,11 +1025,11 @@ canvas.addEventListener("pointerdown",event=>{
   const length=Math.hypot(p.x-start.x,p.y-start.y);
   if(length<1) return;
   if(mode==="dist") {
-    status("Distance: "+(length*scale).toFixed(3)+" "+$("units").selectedOptions[0].text+(calibrated?"":" (not calibrated)"));
+    status("Distance: "+(calibrated?arch(length*scale):length.toFixed(0)+" pixels (not calibrated)"));
     start=null; return draw();
   }
   if(mode==="calibrate") {
-    const known=parseLength(prompt("Real length between the two points (e.g. 3000, 3m, 12'-6\")"));
+    const known=parseLength(prompt("Real length between the two points in feet and inches, e.g. 12'-6 1/2\" (a plain number means inches)"));
     start=null;
     if(!(known>0)) { draw(); return status("Calibration cancelled: length not understood."); }
     saveHistory(); scale=known/length; calibrated=true;
@@ -990,7 +1053,7 @@ canvas.addEventListener("pointerdown",event=>{
 canvas.addEventListener("pointermove",event=>{
   const box=canvas.getBoundingClientRect();
   cursor={x:event.clientX-box.left,y:event.clientY-box.top};
-  $("coords").textContent=cadPoint(imagePoint(event)).map(v=>v.toFixed(3)).join(", ");
+  $("coords").textContent=cadPoint(imagePoint(event)).map(v=>calibrated?arch(v):v.toFixed(0)).join(",  ");
   if(panning) {
     view.x+=event.clientX-panning.x; view.y+=event.clientY-panning.y;
     panning={x:event.clientX,y:event.clientY};
@@ -1216,7 +1279,7 @@ const COMMANDS={
     if(!e||e.type!=="text") return status("Select one text object first.");
     const t=prompt("Edit text:",e.text); if(t) { saveHistory(); entities[[...selected][0]].text=t; draw(); }
   },
-  "CAL":tool("calibrate"),"PS":n=>plotScale(Number(n)),"DI DIST":tool("dist"),"OR ORIGIN":tool("origin"),
+  "CAL":tool("calibrate"),"PS":n=>{ const [a,b]=String(n).split("/"); plotScale(b?12*b/a:Number(a)); },"DI DIST":tool("dist"),"OR ORIGIN":tool("origin"),
   "LA LAYER":n=>{ if(n) $("layer").value=n; if(selected.size) $("applyLayer").click(); },
   "CROP":tool("crop"),"WIPE":n=>{ brush=Number(n)||brush; setMode("wipe"); },"WB WIPEBOX":tool("wipebox"),
   "DET DETECT":press("analyze"),"OCR":recognizeText,"DXF":press("exportBtn"),
@@ -1244,7 +1307,19 @@ function pair(code,value) {
   return code+"\n"+value+"\n";
 }
 
-function cadPoint(p) {
+function arch(inches) {
+  const n=Math.round(Math.abs(inches)*8), ft=Math.floor(n/96), whole=Math.floor(n%96/8);
+  let top=n%8, bottom=8;
+  while(top&&top%2===0) { top/=2; bottom/=2; }
+  return (inches<0&&n?"-":"")+ft+"'-"+whole+(top?" "+top+"/"+bottom:"")+'"';
+}
+const eighth=v=>calibrated?Math.round(v*8)/8:v;
+const cadPoint=p=>cadRaw(p).map(eighth);
+function normalizeUnits() {
+  if(calibrated&&unitsWas!=="1") scale/=PER_INCH[unitsWas];
+  unitsWas=$("units").value="1";
+}
+function cadRaw(p) {
   const o=origin||{x:0,y:H};
   return [(p.x-o.x)*scale,(o.y-p.y)*scale];
 }
@@ -1272,7 +1347,7 @@ $("exportBtn").onclick=()=>{
   dxf+=pair(999,"SMARTCAD "+JSON.stringify({scale,calibrated,x:o.x,y:o.y,W,H,turn,units:$("units").value}));
   dxf+=pair(0,"SECTION")+pair(2,"HEADER");
   dxf+=pair(9,"$ACADVER")+pair(1,"AC1009");
-  dxf+=pair(9,"$INSUNITS")+pair(70,$("units").value);
+  dxf+=pair(9,"$INSUNITS")+pair(70,1)+pair(9,"$LUNITS")+pair(70,4)+pair(9,"$LUPREC")+pair(70,3);
   dxf+=pair(0,"ENDSEC");
 
   dxf+=pair(0,"SECTION")+pair(2,"TABLES");
@@ -1301,7 +1376,7 @@ $("exportBtn").onclick=()=>{
   }
 
   for(const e of entities) {
-    const layer=e.layer||"GEOMETRY";
+    const layer=e.layer||"STUD";
 
     if(e.type==="line") addLine(e.a,e.b,layer);
 
@@ -1315,10 +1390,10 @@ $("exportBtn").onclick=()=>{
     }
 
     if(e.type==="text") {
-      const [x,y]=cadPoint(e.a), [u,v]=cadPoint(e.b);
+      const [x,y]=cadRaw(e.a), [u,v]=cadRaw(e.b);
       const value=e.text.replace(/[\r\n]+/g," ").replace(/[^\x20-\x7e]/g,
         c=>"\\U+"+c.charCodeAt(0).toString(16).toUpperCase().padStart(4,"0"));
-      dxf+=pair(0,"TEXT")+pair(8,layer)+pair(10,x.toFixed(6))+pair(20,y.toFixed(6))+pair(30,0);
+      dxf+=pair(0,"TEXT")+pair(8,layer)+pair(10,eighth(x).toFixed(6))+pair(20,eighth(y).toFixed(6))+pair(30,0);
       dxf+=pair(40,Math.hypot(u-x,v-y).toFixed(6))+pair(1,value);
       dxf+=pair(50,(Math.atan2(v-y,u-x)*180/Math.PI-90).toFixed(3));
     }
@@ -1333,9 +1408,7 @@ $("exportBtn").onclick=()=>{
 
     if(e.type==="circle") {
       const center=cadPoint(e.a);
-      const radius=Math.hypot(
-        e.b.x-e.a.x,e.b.y-e.a.y
-      )*scale;
+      const radius=eighth(Math.hypot(e.b.x-e.a.x,e.b.y-e.a.y)*scale);
       dxf+=pair(0,"CIRCLE")+pair(8,layer);
       dxf+=pair(10,center[0].toFixed(6));
       dxf+=pair(20,center[1].toFixed(6));
@@ -1387,7 +1460,7 @@ $("projectFile").onchange=async event=>{
     if(!valid) throw Error("Invalid geometry.");
 
     entities=project.entities;
-    entities.forEach(e=>{ if(!LAYERS.includes(e.layer)) e.layer="GEOMETRY"; });
+    entities.forEach(e=>{ if(!LAYERS.includes(e.layer)) e.layer="STUD"; });
     view={z:1,x:0,y:0};
     future=[];
     W=project.W;
@@ -1405,7 +1478,7 @@ $("projectFile").onchange=async event=>{
       " drawing units";
     if(["1","2","4","6"].includes(project.units))
       $("units").value=project.units;
-    unitsWas=$("units").value;
+    normalizeUnits();
     updateSelection();
     status("Project opened successfully.");
   } catch(error) {
@@ -1427,7 +1500,7 @@ document.addEventListener("keydown",e=>{
   if(n) { e.preventDefault(); toggle(n); }
 });
 canvas.addEventListener("pointerleave",()=>{ cursor=snapMark=null; draw(); });
-const box='M4 6h16v12H4z', ICONS={openBtn:'M3 19V5h6l2 3h10v11z',saveBtn:'M4 4h13l3 3v13H4zM8 4v5h8V4M8 20v-6h8v6',undoBtn:'M9 5L4 10l5 5M4 10h10a6 6 0 010 12h-3',redoBtn:'M15 5l5 5-5 5M20 10H10a6 6 0 000 12h3',rotL:'M5 10a8 8 0 111 7M5 4v6h6',rotR:'M19 10a8 8 0 10-1 7M19 4v6h-6',orthoTool:'M6 4v14h14M6 13h5v5',keysBtn:'M3 7h18v11H3zM7 11h1M11 11h1M15 11h1M8 15h8',line:'M4 20L20 4',poly:'M3 18l6-10 6 7 6-11',rect:box,circle:'M12 4a8 8 0 100 16 8 8 0 000-16',
+const box='M4 6h16v12H4z', ICONS={folderBtn:'M3 19V5h6l2 3h10v11zM9 14l2 2 4-4',openBtn:'M3 19V5h6l2 3h10v11z',saveBtn:'M4 4h13l3 3v13H4zM8 4v5h8V4M8 20v-6h8v6',undoBtn:'M9 5L4 10l5 5M4 10h10a6 6 0 010 12h-3',redoBtn:'M15 5l5 5-5 5M20 10H10a6 6 0 000 12h3',rotL:'M5 10a8 8 0 111 7M5 4v6h6',rotR:'M19 10a8 8 0 10-1 7M19 4v6h-6',orthoTool:'M6 4v14h14M6 13h5v5',keysBtn:'M3 7h18v11H3zM7 11h1M11 11h1M15 11h1M8 15h8',line:'M4 20L20 4',poly:'M3 18l6-10 6 7 6-11',rect:box,circle:'M12 4a8 8 0 100 16 8 8 0 000-16',
 finishBtn:'M4 13l5 5L20 6',select:'M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3',
 eraser:'M4 15l9-9 7 7-6 6H8zM9 10l7 7',joinBtn:'M3 18l8-8M13 10l8 8M9 8h6v4H9z',explodeBtn:'M12 3v5M12 16v5M3 12h5M16 12h5M6 6l3 3M15 15l3 3',
 deleteBtn:'M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13',window:'M4 6h4M11 6h3M17 6h3v4M20 14v4h-4M13 18h-3M7 18H4v-4M4 11V6',deselectBtn:'M6 6l12 12M18 6L6 18',
