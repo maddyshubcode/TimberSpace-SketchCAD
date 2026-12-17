@@ -40,14 +40,19 @@ canvas{width:100%;height:100%;display:block;cursor:none;touch-action:none}
 footer{display:flex;align-items:center;gap:6px;padding:2px 8px;background:var(--line)}
 #coords{font-family:Consolas,monospace;flex:1}
 @media(max-width:800px){main{flex-direction:column-reverse}aside{width:auto;height:28%}.title{visibility:hidden}}
+.logo{stroke:none;width:30px;height:30px;padding:0;background:none;margin:0}
+.brand{font-size:14px;margin:0 14px 0 4px;white-space:nowrap}.brand span{color:#f2b35d}
+@media(max-width:600px){.brand{display:none}}
 </style>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Crect%20width%3D%2232%22%20height%3D%2232%22%20rx%3D%226%22%20fill%3D%22%230b4f73%22/%3E%3Cpath%20d%3D%22M4%2022L16%208l12%2014z%20M16%208v14%20M10%2015l6%207%206-7%22%20fill%3D%22none%22%20stroke%3D%22%23f2b35d%22%20stroke-width%3D%222.4%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22/%3E%3Cpath%20d%3D%22M4%2026h24%22%20stroke%3D%22%23fff%22%20stroke-width%3D%221.6%22/%3E%3C/svg%3E">
 </head>
 <body>
 <div class="top">
-<span class="logo">TS</span>
+<svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="6" fill="#0b4f73"/><path d="M4 22L16 8l12 14z M16 8v14 M10 15l6 7 6-7" fill="none" stroke="#f2b35d" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/><path d="M4 26h24" stroke="#fff" stroke-width="1.6"/></svg><b class="brand">TimberSpace <span>SmartCAD</span></b>
 <button id="newBtn">New</button><button id="openBtn">Open</button><button id="saveBtn">Save</button>
 <button id="undoBtn">Undo</button><button id="redoBtn">Redo</button>
-<span class="title">TimberSpace SmartCAD</span>
+<span class="title"></span>
+<button id="fullBtn">⛶ Full screen</button>
 </div>
 <nav class="tabs">
 <button data-tab="home" class="active">Home</button><button data-tab="insert">Insert and image</button>
@@ -1127,6 +1132,17 @@ text:'M5 6V4h14v2M12 4v16M9 20h6',ocrBtn:'M4 8V4h4M16 4h4v4M4 16v4h4M20 16v4h-4M
 dist:'M4 8v8M20 8v8M4 12h16M7 9l-3 3 3 3M17 9l3 3-3 3',origin:'M5 3v16h16M5 19l7-7',exportBtn:'M12 4v12M7 11l5 5 5-5M4 20h16'};
 document.querySelectorAll(".ribbon button").forEach(b=>
   b.insertAdjacentHTML("afterbegin",`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[b.dataset.mode||b.id]}"/></svg>`));
+
+$("fullBtn").onclick=async()=>{
+  try {
+    if(document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch(error) { status("Full screen is not available in this browser. On a computer, try F11."); }
+};
+document.addEventListener("fullscreenchange",()=>{
+  $("fullBtn").textContent=document.fullscreenElement?"⛶ Exit full screen":"⛶ Full screen";
+});
+COMMANDS["FS FULLSCREEN"]=()=>$("fullBtn").click();
 
 new ResizeObserver(resize).observe(canvas.parentElement);
 resize();
