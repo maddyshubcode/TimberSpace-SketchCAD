@@ -43,8 +43,20 @@ footer{display:flex;align-items:center;gap:6px;padding:2px 8px;background:var(--
 .logo{stroke:none;width:30px;height:30px;padding:0;background:none;margin:0}
 .brand{font-size:14px;margin:0 14px 0 4px;white-space:nowrap}.brand span{color:#f2b35d}
 @media(max-width:600px){.brand{display:none}}
+dialog{width:min(900px,94vw);max-height:90vh;padding:0;background:var(--pal);color:var(--ink);border:1px solid var(--blue);border-radius:6px}
+dialog[open]{display:flex;flex-direction:column}
+dialog::backdrop{background:rgba(0,0,0,.65)}
+dialog header{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--rib)}
+dialog header b{flex:1;font-size:14px}
+#thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;padding:12px;overflow:auto}
+#thumbs label{display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px;border:2px solid #4a5568;border-radius:4px;cursor:pointer}
+#thumbs label:has(:checked){border-color:var(--blue);background:#14506e}
+#thumbs canvas{width:100%;height:150px;object-fit:contain;background:#fff;cursor:pointer}
+#thumbs input{width:auto}
+#importBtn{background:var(--blue)}#importBtn:disabled{opacity:.4;cursor:default}
 </style>
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Crect%20width%3D%2232%22%20height%3D%2232%22%20rx%3D%226%22%20fill%3D%22%230b4f73%22/%3E%3Cpath%20d%3D%22M4%2022L16%208l12%2014z%20M16%208v14%20M10%2015l6%207%206-7%22%20fill%3D%22none%22%20stroke%3D%22%23f2b35d%22%20stroke-width%3D%222.4%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22/%3E%3Cpath%20d%3D%22M4%2026h24%22%20stroke%3D%22%23fff%22%20stroke-width%3D%221.6%22/%3E%3C/svg%3E">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 </head>
 <body>
 <div class="top">
@@ -74,7 +86,7 @@ footer{display:flex;align-items:center;gap:6px;padding:2px 8px;background:var(--
 <div class="group"><div><button data-mode="calibrate">Calibrate</button><button data-mode="dist">Distance</button><button data-mode="origin">Set origin</button></div><span>Scale</span></div>
 </div>
 <div class="ribbon" data-panel="output" hidden>
-<div class="group"><div><button id="exportBtn">Download DXF</button></div><span>Export</span></div>
+<div class="group"><div><button id="exportBtn">DXF this page</button><button id="allBtn">DXF all pages (ZIP)</button></div><span>Export</span></div>
 </div>
 
 <main>
@@ -106,6 +118,10 @@ footer{display:flex;align-items:center;gap:6px;padding:2px 8px;background:var(--
 <span id="coords">0.000, 0.000</span>
 <button id="gridBtn" class="active">Grid (F7)</button><button id="orthoBtn">Ortho (F8)</button><button id="snapBtn" class="active">Object snap (F3)</button>
 </footer>
+<dialog id="picker" aria-label="Choose PDF pages">
+<header><b id="pickCount"></b><button id="pickAll">Select all</button><button id="pickNone">Clear</button><button id="cancelPick">Cancel</button><button id="importBtn">Import</button></header>
+<div id="thumbs"></div>
+</dialog>
 
 <script>
 "use strict";
@@ -382,11 +398,148 @@ async function renderPdfPage(number) {
   }
 }
 
+// ONE DRAWING PER PDF PAGE, saved automatically in this browser
+let selectedPages=[], pages={}, written={}, docKey=null, pageNo=0, original=null, busy=false, zipOut=null;
+const pause=ms=>new Promise(done=>setTimeout(done,ms));
+function idb(mode,action) {
+  return new Promise((done,fail)=>{
+    const open=indexedDB.open("smartcad",1);
+    open.onupgradeneeded=()=>open.result.createObjectStore("pages");
+    open.onerror=()=>fail(open.error);
+    open.onsuccess=()=>{
+      const t=open.result.transaction("pages",mode), r=action(t.objectStore("pages"));
+      t.oncomplete=()=>{ open.result.close(); done(r.result); };
+      t.onerror=t.onabort=()=>{ open.result.close(); fail(t.error); };
+    };
+  });
+}
+async function stash() {
+  if(!docKey||!pageNo) return;
+  const key=docKey+"|"+pageNo, j=snapshot().j, img=image!==original?image:null;
+  pages[pageNo]={j,img};
+  const last=written[key];
+  if(last&&last.j===j&&last.img===img) return;
+  try {
+    const blob=img?await new Promise(done=>img.toBlob(done)):null;
+    await idb("readwrite",store=>store.put({j,blob},key));
+    written[key]={j,img};
+  } catch(error) { status("Automatic save failed. Download your DXF files before closing."); }
+}
+setInterval(()=>{ if(!busy&&!dragging&&!erasing) stash(); },2000);
+
+async function showPage(n) {
+  pageNo=0;
+  await renderPdfPage(n);
+  original=image;
+  const saved=pages[n];
+  if(saved) {
+    ({entities,scale,calibrated,origin,pageText,W,H,unitsWas}=JSON.parse(saved.j));
+    image=saved.img||image; $("units").value=unitsWas;
+    showScale(); updateSelection(); resize();
+  } else {
+    $("analyze").click();
+    await pause(80);
+    entities=entities.concat(pageText.map(t=>({...structuredClone(t),ocr:true})));
+    updateSelection();
+  }
+  pageNo=n; $("page").value=n;
+  await stash();
+}
+async function working(task) {
+  busy=true; document.body.style.pointerEvents="none";
+  try { await task(); }
+  catch(error) { status("Error: "+error.message); }
+  busy=false; document.body.style.pointerEvents="";
+}
+function pickPages() {
+  const dialog=$("picker"), pdf=pdfDocument, total=pdf.numPages;
+  const boxes=[], canvases=[];
+  $("thumbs").replaceChildren();
+  const count=()=>{
+    const n=boxes.filter(b=>b.checked).length;
+    $("pickCount").textContent="Choose pages to import: "+n+" of "+total+" selected";
+    $("importBtn").disabled=!n;
+  };
+  for(let n=1;n<=total;n++) {
+    const label=document.createElement("label"), view=document.createElement("canvas");
+    const box=document.createElement("input"), line=document.createElement("span");
+    box.type="checkbox"; box.value=n; box.onchange=count;
+    line.append(box," Page "+n); label.append(view,line); $("thumbs").append(label);
+    boxes.push(box); canvases.push(view);
+  }
+  const all=on=>{ boxes.forEach(b=>b.checked=on); count(); };
+  $("pickAll").onclick=()=>all(true);
+  $("pickNone").onclick=()=>all(false);
+  $("cancelPick").onclick=()=>dialog.close();
+  $("importBtn").onclick=()=>dialog.close("import");
+  count(); dialog.returnValue=""; dialog.showModal();
+  (async()=>{
+    for(let n=1;n<=total&&dialog.open;n++) {
+      const page=await pdf.getPage(n);
+      const size=page.getViewport({scale:1});
+      const viewport=page.getViewport({scale:300/Math.max(size.width,size.height)});
+      const view=canvases[n-1];
+      view.width=viewport.width; view.height=viewport.height;
+      await page.render({canvasContext:view.getContext("2d"),viewport}).promise;
+    }
+  })().catch(()=>status("Some page previews could not be drawn."));
+  return new Promise(done=>dialog.addEventListener("close",()=>
+    done(dialog.returnValue==="import"?boxes.filter(b=>b.checked).map(b=>Number(b.value)):null),{once:true}));
+}
+
+async function preparePages(file) {
+  pages={}; written={}; pageNo=0;
+  docKey=null;
+  const chosen=await pickPages();
+  if(!chosen) {
+    pdfDocument=null; $("pdfControls").hidden=true;
+    return status("PDF import cancelled.");
+  }
+  selectedPages=chosen;
+  $("page").replaceChildren(...chosen.map(n=>new Option("Page "+n,n)));
+  docKey=file.name+"|"+file.size;
+  const total=chosen.length;
+  try {
+    for(const n of selectedPages) {
+      const rec=await idb("readonly",store=>store.get(docKey+"|"+n));
+      if(!rec) continue;
+      let img=null;
+      if(rec.blob) {
+        const bitmap=await createImageBitmap(rec.blob);
+        img=copyImage(bitmap,0,0,bitmap.width,bitmap.height);
+      }
+      pages[n]={j:rec.j,img};
+    }
+  } catch(error) { status("Saved changes could not be read."); }
+  if(Object.keys(pages).length&&!confirm("Saved changes found for this PDF. OK restores them, Cancel starts again.")) pages={};
+  await working(async()=>{
+    let done=0;
+    for(const n of selectedPages) {
+      if(!pages[n]) await showPage(n);
+      status("Prepared "+(++done)+" of "+total+" pages");
+    }
+    await showPage(selectedPages[0]);
+    status(total+" page drawing(s) ready. Changes save automatically for each page.");
+  });
+}
 $("page").onchange=event=>{
-  if(entities.length && !confirm(
-    "Changing pages clears the current drawing. Continue?"
-  )) return;
-  renderPdfPage(Number(event.target.value));
+  const n=Number(event.target.value);
+  working(async()=>{ await stash(); await showPage(n); status("Page "+n); });
+};
+const pageName=()=>"TimberSpace"+(docKey?"_page_"+String(pageNo).padStart(2,"0"):"_SmartCAD")+".dxf";
+$("allBtn").onclick=()=>{
+  if(!docKey) return status("Attach a PDF first.");
+  if(!window.JSZip) return status("ZIP library did not load. Check your connection.");
+  working(async()=>{
+    await stash();
+    const current=pageNo; zipOut=new JSZip();
+    try {
+      for(const n of selectedPages) { await showPage(n); $("exportBtn").click(); }
+      download("TimberSpace_all_pages.zip",await zipOut.generateAsync({type:"blob"}),"application/zip");
+    } finally { zipOut=null; }
+    await showPage(current);
+    status("ZIP downloaded with one DXF per page.");
+  });
 };
 
 $("file").onchange=async event=>{
@@ -394,6 +547,8 @@ $("file").onchange=async event=>{
   if(!file) return;
   event.target.value="";
   if(entities.length && !confirm("A new file clears the current drawing. Continue?")) return;
+
+  await stash(); docKey=null; pageNo=0;
 
   if(file.type==="application/pdf" ||
      file.name.toLowerCase().endsWith(".pdf")) {
@@ -413,7 +568,7 @@ $("file").onchange=async event=>{
       for(let i=1;i<=pdfDocument.numPages;i++)
         selector.add(new Option("Page "+i,i));
       $("pdfControls").hidden=false;
-      await renderPdfPage(1);
+      await preparePages(file);
     } catch(error) {
       status("Cannot open PDF: "+error.message);
     }
@@ -425,6 +580,7 @@ $("file").onchange=async event=>{
     return;
   }
 
+  await stash(); docKey=null; pageNo=0;
   pdfDocument=null;
   $("pdfControls").hidden=true;
   const url=URL.createObjectURL(file);
@@ -728,7 +884,7 @@ canvas.addEventListener("wheel",event=>{
   zoomAt(event.deltaY<0?1.15:1/1.15,event.clientX-r.left,event.clientY-r.top);
 },{passive:false});
 document.addEventListener("keydown",event=>{
-  if(/INPUT|SELECT/.test(event.target.tagName)) return;
+  if($("picker").open||/INPUT|SELECT/.test(event.target.tagName)) return;
   const k=event.key.toLowerCase(), ctrl=event.ctrlKey||event.metaKey;
   if(ctrl&&k==="a") { event.preventDefault(); entities.forEach((e,i)=>selected.add(i)); updateSelection(); }
   else if(ctrl&&k==="z"&&!event.shiftKey) { event.preventDefault(); $("undoBtn").click(); }
@@ -957,7 +1113,7 @@ function download(name,content,type) {
 }
 
 $("exportBtn").onclick=()=>{
-  if(!entities.length) {
+  if(!entities.length&&!zipOut) {
     status("No CAD entities to export.");
     return;
   }
@@ -1038,7 +1194,8 @@ $("exportBtn").onclick=()=>{
   }
 
   dxf+=pair(0,"ENDSEC")+pair(0,"EOF");
-  download("TimberSpace_SmartCAD.dxf",dxf,"application/dxf");
+  if(zipOut) return zipOut.file(pageName(),dxf);
+  download(pageName(),dxf,"application/dxf");
 
   status("DXF downloaded with "+entities.length+
     " entities."+
@@ -1090,6 +1247,7 @@ $("projectFile").onchange=async event=>{
     scale=Number.isFinite(project.scale)&&project.scale>0
       ?project.scale:1;
     calibrated=!!project.calibrated;
+    await stash(); docKey=null; pageNo=0; pdfDocument=null; $("pdfControls").hidden=true;
     image=null; pageText=[]; curPl=null;
     origin=project.origin&&Number.isFinite(project.origin.x)&&Number.isFinite(project.origin.y)?project.origin:null;
     selected.clear();
@@ -1129,7 +1287,7 @@ pan:'M7 12V6h3v5V4h3v7V5h3v8l3-2-3 9H9z',zoomIn:'M10 4a6 6 0 100 12 6 6 0 000-12
 fitBtn:'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',uploadBtn:'M12 16V4M7 9l5-5 5 5M4 20h16',analyze:'M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4M7 12h10',
 crop:'M7 3v14h14M3 7h14v14',wipe:'M14 4l6 6-8 8-6-6zM6 12c-3 2-1 6-3 8 3 0 6 0 9-2',wipebox:box+'M4 14l8-8M10 18l10-10',
 text:'M5 6V4h14v2M12 4v16M9 20h6',ocrBtn:'M4 8V4h4M16 4h4v4M4 16v4h4M20 16v4h-4M9 8h6M12 8v8',calibrate:'M3 16L16 3l5 5L8 21zM8 11l2 2M11 8l2 2',
-dist:'M4 8v8M20 8v8M4 12h16M7 9l-3 3 3 3M17 9l3 3-3 3',origin:'M5 3v16h16M5 19l7-7',exportBtn:'M12 4v12M7 11l5 5 5-5M4 20h16'};
+dist:'M4 8v8M20 8v8M4 12h16M7 9l-3 3 3 3M17 9l3 3-3 3',origin:'M5 3v16h16M5 19l7-7',exportBtn:'M12 4v12M7 11l5 5 5-5M4 20h16',allBtn:'M9 3h11v13M4 7h11v14H4zM9.5 11v6M7 15l2.5 2.5L12 15'};
 document.querySelectorAll(".ribbon button").forEach(b=>
   b.insertAdjacentHTML("afterbegin",`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[b.dataset.mode||b.id]}"/></svg>`));
 
