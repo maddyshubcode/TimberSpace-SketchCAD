@@ -61,14 +61,14 @@ dialog header b{flex:1;font-size:14px}
 <body>
 <div class="top">
 <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="6" fill="#0b4f73"/><path d="M4 22L16 8l12 14z M16 8v14 M10 15l6 7 6-7" fill="none" stroke="#f2b35d" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/><path d="M4 26h24" stroke="#fff" stroke-width="1.6"/></svg><b class="brand">TimberSpace <span>SmartCAD</span></b>
-<button id="newBtn">New PDF</button><button id="openBtn">Open job</button><button id="saveBtn">Save job</button>
+<button id="openBtn">Open job</button><button id="saveBtn">Save job</button>
 <button id="undoBtn">Undo</button><button id="redoBtn">Redo</button>
 <span class="title"></span>
 <button id="fullBtn">⛶ Full screen</button>
 </div>
 <nav class="tabs">
 <button data-tab="home" class="active">Home</button><button data-tab="insert">Insert and image</button>
-<button data-tab="annotate">Annotate and scale</button><button data-tab="output">Output</button>
+<button data-tab="annotate">Annotate and scale</button>
 </nav>
 
 <div class="ribbon" data-panel="home">
@@ -85,9 +85,7 @@ dialog header b{flex:1;font-size:14px}
 <div class="group"><div><button data-mode="text">Text</button><button id="ocrBtn">Recognize text</button></div><span>Text</span></div>
 <div class="group"><div><button data-mode="calibrate">Calibrate</button><button data-mode="dist">Distance</button><button data-mode="origin">Set origin</button></div><span>Scale</span></div>
 </div>
-<div class="ribbon" data-panel="output" hidden>
-<div class="group"><div><button id="exportBtn">DXF this page</button><button id="allBtn">DXF all pages (ZIP)</button></div><span>Export</span></div>
-</div>
+<button id="exportBtn" hidden></button>
 
 <main>
 <aside>
@@ -105,7 +103,7 @@ dialog header b{flex:1;font-size:14px}
 <label class="row">Min. length<input type="number" id="minLength" value="35" min="10"></label>
 <p>Verify all dimensions before structural use. For DWG, open the DXF in AutoCAD and use Save As.</p>
 <input type="file" id="file" accept=".pdf,.png,.jpg,.jpeg,.webp" hidden>
-<input type="file" id="projectFile" accept=".zip,.json" hidden>
+<input type="file" id="projectFile" accept=".dxf,.zip,.json" hidden>
 <input type="hidden" id="known" value="120">
 </aside>
 <section>
@@ -528,8 +526,105 @@ $("page").onchange=event=>{
   working(async()=>{ await stash(); await showPage(n); status("Page "+n); });
 };
 const pageName=()=>"TimberSpace"+(docKey?"_page_"+String(pageNo).padStart(2,"0"):"_SmartCAD")+".dxf";
+// OPEN DXF TO CONTINUE WORKING
+function addLayer(name) {
+  const layer=String(name||"GEOMETRY");
+  if(!LAYERS.includes(layer)) { LAYERS.push(layer); $("layer").add(new Option(layer)); }
+  return layer;
+}
+function readDxf(text) {
+  if(text.startsWith("AutoCAD Binary DXF")) throw Error("save it from AutoCAD as ASCII DXF");
+  const lines=text.split(/\r?\n/), items=[];
+  let meta=null, units=null, section="", variable="";
+  for(let i=0;i+1<lines.length;i+=2) {
+    const code=Number(lines[i]), value=lines[i+1].trim();
+    if(code===999&&value.startsWith("SMARTCAD ")) meta=JSON.parse(value.slice(9));
+    if(code===9) variable=value;
+    if(code===70&&variable==="$INSUNITS"&&section==="HEADER") units=value;
+    if(code===2&&items.length&&items[items.length-1].type==="SECTION") { section=value; items.pop(); continue; }
+    if(code===0) items.push({type:value,section,tags:[]});
+    else if(items.length) items[items.length-1].tags.push([code,value]);
+  }
+  return {meta,units,items:items.filter(e=>e.section==="ENTITIES"&&e.type!=="ENDSEC")};
+}
+function convertDxf(items,toPoint) {
+  const out=[]; let skipped=0, pline=null;
+  for(const item of items) {
+    const get=code=>item.tags.find(t=>t[0]===code)?.[1];
+    const num=code=>Number(get(code)||0);
+    const at=(x,y)=>toPoint(Number(x),Number(y));
+    if(item.type==="VERTEX") { if(pline) pline.pts.push(at(get(10),get(20))); continue; }
+    if(item.type==="SEQEND") { if(pline&&pline.pts.length>1) out.push(pline); pline=null; continue; }
+    const layer=addLayer(get(8));
+    if(item.type==="LINE") out.push({type:"line",layer,a:at(num(10),num(20)),b:at(num(11),num(21))});
+    else if(item.type==="CIRCLE") out.push({type:"circle",layer,a:at(num(10),num(20)),b:at(num(10)+num(40),num(20))});
+    else if(item.type==="POLYLINE") pline={type:"pline",layer,pts:[],closed:!!(num(70)&1)};
+    else if(item.type==="LWPOLYLINE") {
+      const xs=item.tags.filter(t=>t[0]===10), ys=item.tags.filter(t=>t[0]===20);
+      if(xs.length>1) out.push({type:"pline",layer,closed:!!(num(70)&1),pts:xs.map((t,i)=>at(t[1],ys[i][1]))});
+    } else if(item.type==="ARC") {
+      const start=num(50), sweep=(num(51)-start+360)%360||360, n=Math.ceil(sweep/5);
+      out.push({type:"pline",layer,closed:false,pts:Array.from({length:n+1},(_,i)=>{
+        const a=(start+sweep*i/n)*Math.PI/180;
+        return at(num(10)+num(40)*Math.cos(a),num(20)+num(40)*Math.sin(a));
+      })});
+    } else if(item.type==="TEXT"||item.type==="MTEXT") {
+      const value=(get(1)||"").replace(/\\U\+([0-9A-F]{4})/gi,(m,h)=>String.fromCharCode(parseInt(h,16)))
+        .replace(/\\P/g," ").replace(/\\[A-Za-z][^;\\]*;|[{}]/g,"");
+      const angle=(num(50)+90)*Math.PI/180, h=num(40)||1;
+      if(value) out.push({type:"text",layer,text:value,a:at(num(10),num(20)),
+        b:at(num(10)+h*Math.cos(angle),num(20)+h*Math.sin(angle))});
+    } else skipped++;
+  }
+  return {out,skipped};
+}
+async function openDxf(name,text) {
+  const {meta,units,items}=readDxf(text);
+  const page=Number(name.match(/page_(\d+)/i)?.[1]);
+  if(docKey&&page&&page!==pageNo) {
+    if(!selectedPages.includes(page)) return status("Page "+page+" is not imported from this PDF.");
+    await stash(); await showPage(page);
+  }
+  const dxfUnits=PER_INCH[units]?units:meta?.units||$("units").value;
+  const valid=meta&&meta.scale>0&&meta.W>0&&meta.H>0&&Number.isFinite(meta.x)&&Number.isFinite(meta.y);
+  let s=scale, o=origin||{x:0,y:H}, factor=PER_INCH[$("units").value]/PER_INCH[dxfUnits];
+  if(valid) { s=meta.scale; o={x:meta.x,y:meta.y}; factor=1; }
+  else if(!image) {
+    const seen=[]; convertDxf(items,(x,y)=>{ seen.push([x,y]); return {x,y}; });
+    if(!seen.length) return status("No supported geometry in this DXF.");
+    let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
+    for(const [x,y] of seen) { x0=Math.min(x0,x); x1=Math.max(x1,x); y0=Math.min(y0,y); y1=Math.max(y1,y); }
+    s=Math.max(x1-x0,y1-y0,1)/2000; factor=1;
+    o={x:50-x0/s,y:50+y1/s};
+  }
+  const {out,skipped}=convertDxf(items,(x,y)=>({x:o.x+x*factor/s,y:o.y-y*factor/s}));
+  if(!out.length||!validEntities(out)) return status("No supported geometry in this DXF.");
+  saveHistory();
+  if(!image) {
+    if(valid) { W=meta.W; H=meta.H; }
+    else { W=Math.ceil(Math.max(...out.flatMap(e=>points(e).map(p=>p.x)).slice(0,60000))+50); H=Math.ceil(o.y+50); }
+    view={z:1,x:0,y:0};
+  }
+  if(valid||!image) {
+    $("units").value=unitsWas=dxfUnits;
+    scale=s; calibrated=valid?!!meta.calibrated:true; origin=o;
+  }
+  entities=out; selected.clear(); showScale(); updateSelection(); resize();
+  status("Opened "+out.length+" objects from "+name+(skipped?". "+skipped+" unsupported objects (blocks, dimensions, hatches) were left out.":"."));
+  await stash();
+}
+async function openFile(file) {
+  if(!/\.zip$/i.test(file.name)) return working(async()=>openDxf(file.name,await file.text()));
+  const zip=await JSZip.loadAsync(file);
+  if(zip.file("job.json")) return openJob(file);
+  const names=Object.keys(zip.files).filter(n=>/\.dxf$/i.test(n)).sort();
+  if(!names.length) return status("No DXF files in this ZIP.");
+  if(!docKey&&names.length>1) return status("Attach the PDF first, then open the ZIP to load every page.");
+  await working(async()=>{ for(const n of names) await openDxf(n,await zip.file(n).async("string")); });
+}
+
 // JOB FILE: source PDF, one DXF per page, and the editing data
-function exportAll(asJob) {
+function exportAll() {
   if(!docKey) return status("Attach a PDF first.");
   if(!window.JSZip) return status("ZIP library did not load. Check your connection.");
   return working(async()=>{
@@ -537,23 +632,13 @@ function exportAll(asJob) {
     const current=pageNo; zipOut=new JSZip();
     try {
       for(const n of selectedPages) { await showPage(n); $("exportBtn").click(); }
-      if(asJob) {
-        const data={};
-        for(const n of selectedPages) {
-          data[n]=pages[n].j;
-          if(pages[n].img) zipOut.file("edited_page_"+n+".png",await new Promise(done=>pages[n].img.toBlob(done)));
-        }
-        zipOut.file("source.pdf",sourceFile);
-        zipOut.file("job.json",JSON.stringify({version:2,name:sourceFile.name,pages:selectedPages,data}));
-      }
       const base=sourceFile.name.replace(/\.pdf$/i,"");
-      download(base+(asJob?"_job.zip":"_DXF.zip"),await zipOut.generateAsync({type:"blob"}),"application/zip");
+      download(base+"_DXF.zip",await zipOut.generateAsync({type:"blob"}),"application/zip");
     } finally { zipOut=null; }
     await showPage(current);
-    status(asJob?"Job saved: PDF, page DXF files and edits.":"ZIP downloaded with one DXF per page.");
+    status("Job saved: one DXF per page.");
   });
 }
-$("allBtn").onclick=()=>exportAll(false);
 
 const validEntities=list=>Array.isArray(list)&&list.length<=100000&&list.every(e=>
   e&&["line","rect","circle","pline","text"].includes(e.type)&&
@@ -1173,6 +1258,8 @@ $("exportBtn").onclick=()=>{
   }
 
   let dxf="";
+  const o=origin||{x:0,y:H};
+  dxf+=pair(999,"SMARTCAD "+JSON.stringify({scale,calibrated,x:o.x,y:o.y,W,H,units:$("units").value}));
   dxf+=pair(0,"SECTION")+pair(2,"HEADER");
   dxf+=pair(9,"$ACADVER")+pair(1,"AC1009");
   dxf+=pair(9,"$INSUNITS")+pair(70,$("units").value);
@@ -1182,12 +1269,12 @@ $("exportBtn").onclick=()=>{
   dxf+=pair(0,"TABLE")+pair(2,"LTYPE")+pair(70,1);
   dxf+=pair(0,"LTYPE")+pair(2,"CONTINUOUS")+pair(70,0)+pair(3,"Solid line")+pair(72,65)+pair(73,0)+pair(40,0);
   dxf+=pair(0,"ENDTAB");
-  dxf+=pair(0,"TABLE")+pair(2,"LAYER")+pair(70,7);
+  dxf+=pair(0,"TABLE")+pair(2,"LAYER")+pair(70,LAYERS.length);
 
   const layers=LAYERS;
   for(const layer of layers) {
     dxf+=pair(0,"LAYER")+pair(2,layer);
-    dxf+=pair(70,0)+pair(62,ACI[layer])+pair(6,"CONTINUOUS");
+    dxf+=pair(70,0)+pair(62,ACI[layer]||7)+pair(6,"CONTINUOUS");
   }
   dxf+=pair(0,"ENDTAB")+pair(0,"ENDSEC");
   dxf+=pair(0,"SECTION")+pair(2,"ENTITIES");
@@ -1258,16 +1345,8 @@ $("exportBtn").onclick=()=>{
 
 // SAVE / OPEN PROJECT
 $("saveBtn").onclick=()=>{
-  if(docKey) return exportAll(true);
-  download(
-    "TimberSpace_Project.json",
-    JSON.stringify({
-      version:1,W,H,scale,calibrated,
-      entities,origin,units:$("units").value
-    },null,2),
-    "application/json"
-  );
-  status("Project saved as JSON.");
+  if(docKey&&selectedPages.length>1) return exportAll();
+  $("exportBtn").click();
 };
 
 $("openBtn").onclick=()=>$("projectFile").click();
@@ -1275,7 +1354,10 @@ $("openBtn").onclick=()=>$("projectFile").click();
 $("projectFile").onchange=async event=>{
   const file=event.target.files[0];
   if(!file) return;
-  if(/\.zip$/i.test(file.name)) { event.target.value=""; return openJob(file); }
+  if(/\.(dxf|zip)$/i.test(file.name)) {
+    event.target.value="";
+    return openFile(file).catch(error=>status("Cannot open: "+error.message));
+  }
 
   try {
     const project=JSON.parse(await file.text());
@@ -1326,7 +1408,7 @@ document.querySelectorAll("[data-tab]").forEach(t=>t.onclick=()=>{
   document.querySelectorAll("[data-panel]").forEach(p=>p.hidden=p.dataset.panel!==t.dataset.tab);
 });
 $("uploadBtn").onclick=()=>$("file").click();
-$("newBtn").onclick=()=>$("file").click();
+
 $("explodeBtn").onclick=explode;
 function toggle(name) { aids[name]=!aids[name]; $(name+"Btn").classList.toggle("active",aids[name]); snapMark=null; draw(); }
 ["grid","ortho","snap"].forEach(n=>$(n+"Btn").onclick=()=>toggle(n));
