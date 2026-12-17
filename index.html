@@ -54,6 +54,8 @@ dialog header b{flex:1;font-size:14px}
 #thumbs canvas{width:100%;height:150px;object-fit:contain;background:#fff;cursor:pointer}
 #thumbs input{width:auto}
 #importBtn{background:var(--blue)}#importBtn:disabled{opacity:.4;cursor:default}
+#keyList{overflow:auto;padding:8px 12px}#keyList label{display:grid;grid-template-columns:1fr 110px;gap:10px;align-items:center;padding:3px 0}
+#saveKeys{background:var(--blue)}
 </style>
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Crect%20width%3D%2232%22%20height%3D%2232%22%20rx%3D%226%22%20fill%3D%22%230b4f73%22/%3E%3Cpath%20d%3D%22M4%2022L16%208l12%2014z%20M16%208v14%20M10%2015l6%207%206-7%22%20fill%3D%22none%22%20stroke%3D%22%23f2b35d%22%20stroke-width%3D%222.4%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22/%3E%3Cpath%20d%3D%22M4%2026h24%22%20stroke%3D%22%23fff%22%20stroke-width%3D%221.6%22/%3E%3C/svg%3E">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
@@ -61,20 +63,25 @@ dialog header b{flex:1;font-size:14px}
 <body>
 <div class="top">
 <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="6" fill="#0b4f73"/><path d="M4 22L16 8l12 14z M16 8v14 M10 15l6 7 6-7" fill="none" stroke="#f2b35d" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/><path d="M4 26h24" stroke="#fff" stroke-width="1.6"/></svg><b class="brand">TimberSpace <span>SmartCAD</span></b>
-<button id="openBtn">Open job</button><button id="saveBtn">Save job</button>
-<button id="undoBtn">Undo</button><button id="redoBtn">Redo</button>
+
 <span class="title"></span>
 <button id="fullBtn">⛶ Full screen</button>
 </div>
 <nav class="tabs">
-<button data-tab="home" class="active">Home</button><button data-tab="insert">Insert and image</button>
+<button data-tab="file">File</button><button data-tab="home" class="active">Home</button><button data-tab="insert">Insert and image</button>
 <button data-tab="annotate">Annotate and scale</button>
 </nav>
 
+<div class="ribbon" data-panel="file" hidden>
+<div class="group"><div><button id="openBtn">Open job</button><button id="saveBtn">Save job</button></div><span>Job</span></div>
+</div>
 <div class="ribbon" data-panel="home">
+<div class="group"><div><button id="undoBtn">Undo</button><button id="redoBtn">Redo</button></div><span>History</span></div>
 <div class="group"><div><button data-mode="line">Line</button><button data-mode="poly">Polyline</button><button data-mode="rect">Rectangle</button><button data-mode="circle">Circle</button><button id="finishBtn">Finish</button></div><span>Draw</span></div>
 <div class="group"><div><button data-mode="select">Move</button><button data-mode="eraser">Erase</button><button id="joinBtn">Join</button><button id="explodeBtn">Explode</button><button id="deleteBtn">Delete</button></div><span>Modify</span></div>
 <div class="group"><div><button data-mode="window">Window</button><button id="deselectBtn">Deselect</button></div><span>Select</span></div>
+<div class="group"><div><button id="rotL">Rotate left</button><button id="rotR">Rotate right</button></div><span>Page</span></div>
+<div class="group"><div><button id="orthoTool">Ortho</button><button id="keysBtn">Shortcuts</button></div><span>Settings</span></div>
 <div class="group"><div><button data-mode="pan">Pan</button><button id="zoomIn">Zoom in</button><button id="zoomOut">Zoom out</button><button id="fitBtn">Extents</button></div><span>View</span></div>
 </div>
 <div class="ribbon" data-panel="insert" hidden>
@@ -116,6 +123,10 @@ dialog header b{flex:1;font-size:14px}
 <span id="coords">0.000, 0.000</span>
 <button id="gridBtn" class="active">Grid (F7)</button><button id="orthoBtn">Ortho (F8)</button><button id="snapBtn" class="active">Object snap (F3)</button>
 </footer>
+<dialog id="shortcuts" aria-label="Shortcut keys">
+<header><b>Shortcut keys: type the key, then Enter</b><button id="closeKeys">Cancel</button><button id="saveKeys">Save</button></header>
+<div id="keyList"></div>
+</dialog>
 <dialog id="picker" aria-label="Choose PDF pages">
 <header><b id="pickCount"></b><button id="pickAll">Select all</button><button id="pickNone">Clear</button><button id="cancelPick">Cancel</button><button id="importBtn">Import</button></header>
 <div id="thumbs"></div>
@@ -138,7 +149,7 @@ let windowStart = null, windowEnd = null;
 let scale = 1, calibrated = false;
 let history = [], future = [];
 let view = {z:1,x:0,y:0};
-let origin = null, pageText = [], curPl = null, unitsWas = "4", lastCmd = "", brush = 12;
+let turn = 0, origin = null, pageText = [], curPl = null, unitsWas = "4", lastCmd = "", brush = 12;
 const PER_INCH = {4:25.4,1:1,2:1/12,6:.0254};
 let panning = null, erasing = null, spaceDown = false;
 const LAYERS = ["GEOMETRY","WALLS","BEAMS","COLUMNS","FOOTINGS","GRID","TEXT"];
@@ -170,7 +181,7 @@ function status(text) {
 }
 
 function snapshot() {
-  return {img:image, j:JSON.stringify({entities,scale,calibrated,origin,pageText,W,H,unitsWas})};
+  return {img:image, j:JSON.stringify({entities,scale,calibrated,origin,pageText,W,H,unitsWas,turn})};
 }
 function saveHistory() {
   history.push(snapshot());
@@ -185,7 +196,7 @@ function step(from,to,label) {
   if(!from.length) return status("Nothing to "+label+".");
   to.push(snapshot());
   const h=from.pop(); image=h.img;
-  ({entities,scale,calibrated,origin,pageText,W,H,unitsWas} = JSON.parse(h.j));
+  turn=0; ({entities,scale,calibrated,origin,pageText,W,H,unitsWas,turn=0} = JSON.parse(h.j));
   $("units").value=unitsWas; selected.clear(); start=curPl=null; showScale(); updateSelection();
   status(label+" done.");
 }
@@ -357,7 +368,7 @@ function updateSelection() {
 
 function resetDrawing(source) {
   image=copyImage(source,0,0,source.width,source.height);
-  origin=null; pageText=[]; curPl=null;
+  origin=null; pageText=[]; curPl=null; turn=0;
   W=source.width;
   H=source.height;
   entities=[];
@@ -431,7 +442,7 @@ async function showPage(n) {
   original=image;
   const saved=pages[n];
   if(saved) {
-    ({entities,scale,calibrated,origin,pageText,W,H,unitsWas}=JSON.parse(saved.j));
+    ({entities,scale,calibrated,origin,pageText,W,H,unitsWas,turn=0}=JSON.parse(saved.j));
     image=saved.img||image; $("units").value=unitsWas;
     showScale(); updateSelection(); resize();
   } else {
@@ -600,7 +611,9 @@ async function openDxf(name,text) {
   const {out,skipped}=convertDxf(items,(x,y)=>({x:o.x+x*factor/s,y:o.y-y*factor/s}));
   if(!out.length||!validEntities(out)) return status("No supported geometry in this DXF.");
   saveHistory();
+  if(valid&&image) rotatePage(((meta.turn||0)-turn+4)%4);
   if(!image) {
+    turn=valid?meta.turn||0:0;
     if(valid) { W=meta.W; H=meta.H; }
     else { W=Math.ceil(Math.max(...out.flatMap(e=>points(e).map(p=>p.x)).slice(0,60000))+50); H=Math.ceil(o.y+50); }
     view={z:1,x:0,y:0};
@@ -876,12 +889,11 @@ function segmentInBox(a,b,x1,y1,x2,y2) {
   }
   return t0<=t1;
 }
-function selectWindow(a,b,add) {
+function selectWindow(a,b,remove) {
   const x1=Math.min(a.x,b.x),x2=Math.max(a.x,b.x);
   const y1=Math.min(a.y,b.y),y2=Math.max(a.y,b.y);
   const crossing=b.x<a.x;
   const inside=(x,y)=>x>=x1&&x<=x2&&y>=y1&&y<=y2;
-  if(!add) selected.clear();
   entities.forEach((e,i)=>{
     let hit;
     if(e.type==="circle") {
@@ -894,7 +906,7 @@ function selectWindow(a,b,add) {
       hit=crossing?segments(e).some(([p,q])=>segmentInBox(p,q,x1,y1,x2,y2)):
         points(e).every(q=>inside(q.x,q.y));
     }
-    if(hit) selected.add(i);
+    if(hit) remove?selected.delete(i):selected.add(i);
   });
   updateSelection();
   status((crossing?"Crossing":"Window")+": "+selected.size+" selected.");
@@ -934,11 +946,8 @@ canvas.addEventListener("pointerdown",event=>{
   if(mode==="select"||mode==="window") {
     const i=mode==="select"?findAt(p):-1;
     if(i<0) { windowStart=windowEnd=p; draw(); return; }
-    if(event.shiftKey) {
-      selected.has(i)?selected.delete(i):selected.add(i);
-      updateSelection(); return;
-    }
-    if(!selected.has(i)) { selected.clear(); selected.add(i); }
+    if(event.shiftKey) { selected.delete(i); updateSelection(); draw(); return; }
+    selected.add(i);
     updateSelection();
     let handle="all";
     const e=entities[i], tol=10/mapping().f;
@@ -946,7 +955,7 @@ canvas.addEventListener("pointerdown",event=>{
       if(Math.hypot(p.x-e.a.x,p.y-e.a.y)<tol) handle="a";
       else if(Math.hypot(p.x-e.b.x,p.y-e.b.y)<tol) handle="b";
     }
-    dragging={last:p,handle,index:i,saved:false};
+    dragging={last:p,from:p,handle,index:i,saved:false};
     return;
   }
   if(!start) { start=p; hover=p; draw(); return; }
@@ -992,7 +1001,9 @@ canvas.addEventListener("pointermove",event=>{
   if(erasing) return erasing.brush?wipe(p):eraseAt(p);
   if(windowStart) windowEnd=p;
   if(dragging) {
-    const dx=p.x-dragging.last.x, dy=p.y-dragging.last.y;
+    const to=!aids.ortho?p:Math.abs(p.x-dragging.from.x)>Math.abs(p.y-dragging.from.y)?
+      {x:p.x,y:dragging.from.y}:{x:dragging.from.x,y:p.y};
+    const dx=to.x-dragging.last.x, dy=to.y-dragging.last.y;
     if(!dragging.saved) {
       if(Math.hypot(dx,dy)*mapping().f<3) return;
       saveHistory(); dragging.saved=true;
@@ -1000,7 +1011,7 @@ canvas.addEventListener("pointermove",event=>{
     const move=q=>{q.x+=dx;q.y+=dy;};
     if(dragging.handle==="all") selected.forEach(i=>points(entities[i]).forEach(move));
     else move(entities[dragging.index][dragging.handle]);
-    dragging.last=p;
+    dragging.last=to;
   }
   draw();
 });
@@ -1010,7 +1021,6 @@ function endPointer(event) {
   else if(windowStart&&event.type==="pointerup") {
     if(Math.hypot(windowEnd.x-windowStart.x,windowEnd.y-windowStart.y)*mapping().f>3)
       selectWindow(windowStart,windowEnd,event.shiftKey);
-    else if(!event.shiftKey) { selected.clear(); updateSelection(); }
   }
   dragging=panning=erasing=windowStart=windowEnd=null;
   draw();
@@ -1023,7 +1033,7 @@ canvas.addEventListener("wheel",event=>{
   zoomAt(event.deltaY<0?1.15:1/1.15,event.clientX-r.left,event.clientY-r.top);
 },{passive:false});
 document.addEventListener("keydown",event=>{
-  if($("picker").open||/INPUT|SELECT/.test(event.target.tagName)) return;
+  if(document.querySelector("dialog[open]")||/INPUT|SELECT/.test(event.target.tagName)) return;
   const k=event.key.toLowerCase(), ctrl=event.ctrlKey||event.metaKey;
   if(ctrl&&k==="a") { event.preventDefault(); entities.forEach((e,i)=>selected.add(i)); updateSelection(); }
   else if(ctrl&&k==="z"&&!event.shiftKey) { event.preventDefault(); $("undoBtn").click(); }
@@ -1215,7 +1225,7 @@ const COMMANDS={
 };
 function run(line) {
   const [name,arg]=(line.trim()||lastCmd).toUpperCase().split(/\s+/);
-  const key=Object.keys(COMMANDS).find(k=>k.split(" ").includes(name));
+  const key=custom[name]||Object.keys(COMMANDS).find(k=>k.split(" ").includes(name));
   if(!key) return status(name?"Unknown command: "+name+" (type HELP)":"");
   lastCmd=line.trim()||lastCmd; status("Command: "+name); COMMANDS[key](arg);
 }
@@ -1259,7 +1269,7 @@ $("exportBtn").onclick=()=>{
 
   let dxf="";
   const o=origin||{x:0,y:H};
-  dxf+=pair(999,"SMARTCAD "+JSON.stringify({scale,calibrated,x:o.x,y:o.y,W,H,units:$("units").value}));
+  dxf+=pair(999,"SMARTCAD "+JSON.stringify({scale,calibrated,x:o.x,y:o.y,W,H,turn,units:$("units").value}));
   dxf+=pair(0,"SECTION")+pair(2,"HEADER");
   dxf+=pair(9,"$ACADVER")+pair(1,"AC1009");
   dxf+=pair(9,"$INSUNITS")+pair(70,$("units").value);
@@ -1410,14 +1420,14 @@ document.querySelectorAll("[data-tab]").forEach(t=>t.onclick=()=>{
 $("uploadBtn").onclick=()=>$("file").click();
 
 $("explodeBtn").onclick=explode;
-function toggle(name) { aids[name]=!aids[name]; $(name+"Btn").classList.toggle("active",aids[name]); snapMark=null; draw(); }
+function toggle(name) { aids[name]=!aids[name]; $(name+"Btn").classList.toggle("active",aids[name]); $("orthoTool").classList.toggle("active",aids.ortho); status(name.toUpperCase()+(aids[name]?" on":" off")); snapMark=null; draw(); }
 ["grid","ortho","snap"].forEach(n=>$(n+"Btn").onclick=()=>toggle(n));
 document.addEventListener("keydown",e=>{
   const n={F3:"snap",F7:"grid",F8:"ortho"}[e.key];
   if(n) { e.preventDefault(); toggle(n); }
 });
 canvas.addEventListener("pointerleave",()=>{ cursor=snapMark=null; draw(); });
-const box='M4 6h16v12H4z', ICONS={line:'M4 20L20 4',poly:'M3 18l6-10 6 7 6-11',rect:box,circle:'M12 4a8 8 0 100 16 8 8 0 000-16',
+const box='M4 6h16v12H4z', ICONS={openBtn:'M3 19V5h6l2 3h10v11z',saveBtn:'M4 4h13l3 3v13H4zM8 4v5h8V4M8 20v-6h8v6',undoBtn:'M9 5L4 10l5 5M4 10h10a6 6 0 010 12h-3',redoBtn:'M15 5l5 5-5 5M20 10H10a6 6 0 000 12h3',rotL:'M5 10a8 8 0 111 7M5 4v6h6',rotR:'M19 10a8 8 0 10-1 7M19 4v6h-6',orthoTool:'M6 4v14h14M6 13h5v5',keysBtn:'M3 7h18v11H3zM7 11h1M11 11h1M15 11h1M8 15h8',line:'M4 20L20 4',poly:'M3 18l6-10 6 7 6-11',rect:box,circle:'M12 4a8 8 0 100 16 8 8 0 000-16',
 finishBtn:'M4 13l5 5L20 6',select:'M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3',
 eraser:'M4 15l9-9 7 7-6 6H8zM9 10l7 7',joinBtn:'M3 18l8-8M13 10l8 8M9 8h6v4H9z',explodeBtn:'M12 3v5M12 16v5M3 12h5M16 12h5M6 6l3 3M15 15l3 3',
 deleteBtn:'M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13',window:'M4 6h4M11 6h3M17 6h3v4M20 14v4h-4M13 18h-3M7 18H4v-4M4 11V6',deselectBtn:'M6 6l12 12M18 6L6 18',
@@ -1439,6 +1449,64 @@ document.addEventListener("fullscreenchange",()=>{
   $("fullBtn").textContent=document.fullscreenElement?"⛶ Exit full screen":"⛶ Full screen";
 });
 COMMANDS["FS FULLSCREEN"]=()=>$("fullBtn").click();
+
+function rotatePage(times) {
+  for(let i=0;i<times;i++) {
+    const h=H;
+    if(image) {
+      const c=document.createElement("canvas"); c.width=H; c.height=W;
+      const g=c.getContext("2d"); g.translate(H,0); g.rotate(Math.PI/2); g.drawImage(image,0,0);
+      image=c;
+    }
+    const all=new Set(entities.concat(pageText).flatMap(points));
+    if(origin) all.add(origin);
+    all.forEach(q=>{ const x=q.x; q.x=h-q.y; q.y=x; });
+    [W,H]=[H,W]; turn=(turn+1)%4;
+  }
+  start=curPl=null; view={z:1,x:0,y:0}; draw();
+}
+const rotate=times=>{ saveHistory(); rotatePage(times); status("Page and drawing rotated."); };
+$("rotR").onclick=()=>rotate(1);
+$("rotL").onclick=()=>rotate(3);
+$("orthoTool").onclick=()=>toggle("ortho");
+
+Object.assign(COMMANDS,{
+  "RR ROTATERIGHT":press("rotR"),"RL ROTATELEFT":press("rotL"),
+  "ORTHO":()=>toggle("ortho"),"OS OSNAP":()=>toggle("snap"),"GR GRID":()=>toggle("grid"),
+  "ALL SELECTALL":()=>{ entities.forEach((e,i)=>selected.add(i)); updateSelection(); draw(); },
+  "DS DESELECT":press("deselectBtn"),"W WINDOW":tool("window"),"F FINISH":press("finishBtn"),
+  "DEL DELETE":press("deleteBtn"),"AT ATTACH":press("uploadBtn"),"SC SHORTCUTS":press("keysBtn")
+});
+let custom={};
+try {
+  const saved=JSON.parse(localStorage.getItem("smartcad-keys"))||{};
+  for(const [k,v] of Object.entries(saved)) if(Object.hasOwn(COMMANDS,v)) custom[k]=v;
+} catch(error) {}
+$("keysBtn").onclick=()=>{
+  $("keyList").replaceChildren(...Object.keys(COMMANDS).map(command=>{
+    const label=document.createElement("label"), input=document.createElement("input");
+    input.dataset.command=command; input.maxLength=12; input.placeholder="your key";
+    input.value=Object.keys(custom).find(k=>custom[k]===command)||"";
+    label.append(command.split(" ").join("  /  "),input);
+    return label;
+  }));
+  $("shortcuts").showModal();
+};
+$("closeKeys").onclick=()=>$("shortcuts").close();
+$("saveKeys").onclick=()=>{
+  const next={};
+  for(const input of $("keyList").querySelectorAll("input")) {
+    const k=input.value.trim().toUpperCase(), command=input.dataset.command;
+    if(!k) continue;
+    const used=Object.keys(COMMANDS).find(c=>c!==command&&c.split(" ").includes(k));
+    if(!/^[A-Z][A-Z0-9]*$/.test(k)||next[k]||used)
+      return alert(k+(used||next[k]?" is already used. Choose another key.":" is not valid. Start with a letter and use letters or numbers."));
+    next[k]=command;
+  }
+  custom=next;
+  try { localStorage.setItem("smartcad-keys",JSON.stringify(custom)); } catch(error) {}
+  $("shortcuts").close(); status("Shortcut keys saved.");
+};
 
 new ResizeObserver(resize).observe(canvas.parentElement);
 resize();
