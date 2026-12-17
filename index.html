@@ -61,7 +61,7 @@ dialog header b{flex:1;font-size:14px}
 <body>
 <div class="top">
 <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="6" fill="#0b4f73"/><path d="M4 22L16 8l12 14z M16 8v14 M10 15l6 7 6-7" fill="none" stroke="#f2b35d" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/><path d="M4 26h24" stroke="#fff" stroke-width="1.6"/></svg><b class="brand">TimberSpace <span>SmartCAD</span></b>
-<button id="newBtn">New</button><button id="openBtn">Open</button><button id="saveBtn">Save</button>
+<button id="newBtn">New PDF</button><button id="openBtn">Open job</button><button id="saveBtn">Save job</button>
 <button id="undoBtn">Undo</button><button id="redoBtn">Redo</button>
 <span class="title"></span>
 <button id="fullBtn">⛶ Full screen</button>
@@ -105,7 +105,7 @@ dialog header b{flex:1;font-size:14px}
 <label class="row">Min. length<input type="number" id="minLength" value="35" min="10"></label>
 <p>Verify all dimensions before structural use. For DWG, open the DXF in AutoCAD and use Save As.</p>
 <input type="file" id="file" accept=".pdf,.png,.jpg,.jpeg,.webp" hidden>
-<input type="file" id="projectFile" accept=".json" hidden>
+<input type="file" id="projectFile" accept=".zip,.json" hidden>
 <input type="hidden" id="known" value="120">
 </aside>
 <section>
@@ -399,7 +399,7 @@ async function renderPdfPage(number) {
 }
 
 // ONE DRAWING PER PDF PAGE, saved automatically in this browser
-let selectedPages=[], pages={}, written={}, docKey=null, pageNo=0, original=null, busy=false, zipOut=null;
+let sourceFile=null, selectedPages=[], pages={}, written={}, docKey=null, pageNo=0, original=null, busy=false, zipOut=null;
 const pause=ms=>new Promise(done=>setTimeout(done,ms));
 function idb(mode,action) {
   return new Promise((done,fail)=>{
@@ -487,19 +487,20 @@ function pickPages() {
     done(dialog.returnValue==="import"?boxes.filter(b=>b.checked).map(b=>Number(b.value)):null),{once:true}));
 }
 
-async function preparePages(file) {
+async function preparePages(file,job) {
   pages={}; written={}; pageNo=0;
   docKey=null;
-  const chosen=await pickPages();
+  const chosen=job?job.pages:await pickPages();
   if(!chosen) {
     pdfDocument=null; $("pdfControls").hidden=true;
     return status("PDF import cancelled.");
   }
-  selectedPages=chosen;
+  selectedPages=chosen; sourceFile=file;
   $("page").replaceChildren(...chosen.map(n=>new Option("Page "+n,n)));
   docKey=file.name+"|"+file.size;
   const total=chosen.length;
-  try {
+  if(job) pages=job.data;
+  else try {
     for(const n of selectedPages) {
       const rec=await idb("readonly",store=>store.get(docKey+"|"+n));
       if(!rec) continue;
@@ -511,7 +512,7 @@ async function preparePages(file) {
       pages[n]={j:rec.j,img};
     }
   } catch(error) { status("Saved changes could not be read."); }
-  if(Object.keys(pages).length&&!confirm("Saved changes found for this PDF. OK restores them, Cancel starts again.")) pages={};
+  if(!job&&Object.keys(pages).length&&!confirm("Saved changes found for this PDF. OK restores them, Cancel starts again.")) pages={};
   await working(async()=>{
     let done=0;
     for(const n of selectedPages) {
@@ -527,20 +528,73 @@ $("page").onchange=event=>{
   working(async()=>{ await stash(); await showPage(n); status("Page "+n); });
 };
 const pageName=()=>"TimberSpace"+(docKey?"_page_"+String(pageNo).padStart(2,"0"):"_SmartCAD")+".dxf";
-$("allBtn").onclick=()=>{
+// JOB FILE: source PDF, one DXF per page, and the editing data
+function exportAll(asJob) {
   if(!docKey) return status("Attach a PDF first.");
   if(!window.JSZip) return status("ZIP library did not load. Check your connection.");
-  working(async()=>{
+  return working(async()=>{
     await stash();
     const current=pageNo; zipOut=new JSZip();
     try {
       for(const n of selectedPages) { await showPage(n); $("exportBtn").click(); }
-      download("TimberSpace_all_pages.zip",await zipOut.generateAsync({type:"blob"}),"application/zip");
+      if(asJob) {
+        const data={};
+        for(const n of selectedPages) {
+          data[n]=pages[n].j;
+          if(pages[n].img) zipOut.file("edited_page_"+n+".png",await new Promise(done=>pages[n].img.toBlob(done)));
+        }
+        zipOut.file("source.pdf",sourceFile);
+        zipOut.file("job.json",JSON.stringify({version:2,name:sourceFile.name,pages:selectedPages,data}));
+      }
+      const base=sourceFile.name.replace(/\.pdf$/i,"");
+      download(base+(asJob?"_job.zip":"_DXF.zip"),await zipOut.generateAsync({type:"blob"}),"application/zip");
     } finally { zipOut=null; }
     await showPage(current);
-    status("ZIP downloaded with one DXF per page.");
+    status(asJob?"Job saved: PDF, page DXF files and edits.":"ZIP downloaded with one DXF per page.");
   });
-};
+}
+$("allBtn").onclick=()=>exportAll(false);
+
+const validEntities=list=>Array.isArray(list)&&list.length<=100000&&list.every(e=>
+  e&&["line","rect","circle","pline","text"].includes(e.type)&&
+  (e.type==="pline"?Array.isArray(e.pts)&&e.pts.length>1:e.a&&e.b)&&
+  (e.type!=="text"||typeof e.text==="string")&&
+  points(e).every(p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)));
+
+async function openJob(file) {
+  try {
+    if(!window.JSZip||!window.pdfjsLib) throw Error("libraries did not load");
+    const zip=await JSZip.loadAsync(file);
+    const job=JSON.parse(await zip.file("job.json").async("string"));
+    const data={};
+    for(const n of job.pages) {
+      const d=JSON.parse(job.data[n]);
+      if(!Number.isInteger(n)||!validEntities(d.entities)||!validEntities(d.pageText)||
+         !(d.W>0&&d.H>0&&d.scale>0)||!PER_INCH[d.unitsWas]) throw Error("invalid job data");
+      d.entities.forEach(e=>{ if(!LAYERS.includes(e.layer)) e.layer="GEOMETRY"; });
+      let img=null;
+      const png=zip.file("edited_page_"+n+".png");
+      if(png) {
+        const bitmap=await createImageBitmap(await png.async("blob"));
+        img=copyImage(bitmap,0,0,bitmap.width,bitmap.height);
+      }
+      data[n]={j:JSON.stringify(d),img};
+    }
+    const pdf=new File([await zip.file("source.pdf").async("blob")],String(job.name),{type:"application/pdf"});
+    const key=pdf.name+"|"+pdf.size;
+    const existing=await Promise.all(job.pages.map(n=>idb("readonly",store=>store.get(key+"|"+n))));
+    if(existing.some(Boolean)&&!confirm("Replace the automatic save in this browser with this job file?")) return;
+    await stash(); docKey=null; pageNo=0;
+    pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+    pdfDocument=await pdfjsLib.getDocument({data:new Uint8Array(await pdf.arrayBuffer()),isEvalSupported:false}).promise;
+    $("pdfControls").hidden=false; written={};
+    await preparePages(pdf,{pages:job.pages,data});
+    // keep every restored page in the automatic save
+    for(const n of job.pages) { await showPage(n); }
+    await showPage(job.pages[0]);
+    status("Job opened with "+job.pages.length+" page(s).");
+  } catch(error) { status("Cannot open job: "+error.message); }
+}
 
 $("file").onchange=async event=>{
   const file=event.target.files[0];
@@ -1204,6 +1258,7 @@ $("exportBtn").onclick=()=>{
 
 // SAVE / OPEN PROJECT
 $("saveBtn").onclick=()=>{
+  if(docKey) return exportAll(true);
   download(
     "TimberSpace_Project.json",
     JSON.stringify({
@@ -1220,6 +1275,7 @@ $("openBtn").onclick=()=>$("projectFile").click();
 $("projectFile").onchange=async event=>{
   const file=event.target.files[0];
   if(!file) return;
+  if(/\.zip$/i.test(file.name)) { event.target.value=""; return openJob(file); }
 
   try {
     const project=JSON.parse(await file.text());
@@ -1270,7 +1326,7 @@ document.querySelectorAll("[data-tab]").forEach(t=>t.onclick=()=>{
   document.querySelectorAll("[data-panel]").forEach(p=>p.hidden=p.dataset.panel!==t.dataset.tab);
 });
 $("uploadBtn").onclick=()=>$("file").click();
-$("newBtn").onclick=()=>{ if(confirm("Start a new drawing? Unsaved work is lost.")) location.reload(); };
+$("newBtn").onclick=()=>$("file").click();
 $("explodeBtn").onclick=explode;
 function toggle(name) { aids[name]=!aids[name]; $(name+"Btn").classList.toggle("active",aids[name]); snapMark=null; draw(); }
 ["grid","ortho","snap"].forEach(n=>$(n+"Btn").onclick=()=>toggle(n));
