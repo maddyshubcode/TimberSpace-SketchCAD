@@ -356,6 +356,7 @@ function drawEntity(e) {
 }
 
 function draw() {
+  saveSoon();
   ctx.clearRect(0,0,canvas.clientWidth,canvas.clientHeight);
   ctx.fillStyle = "#212830";
   const cw=canvas.clientWidth, ch=canvas.clientHeight;
@@ -508,17 +509,19 @@ async function renderPdfPage(number) {
 // ONE DRAWING PER PDF PAGE, saved automatically in this browser
 let sourceFile=null, selectedPages=[], pages={}, written={}, docKey=null, pageNo=0, original=null, busy=false, zipOut=null;
 const pause=ms=>new Promise(done=>setTimeout(done,ms));
+let dbPromise=null, dbNow=null;
 function idb(mode,action) {
-  return new Promise((done,fail)=>{
+  dbPromise=dbPromise||new Promise((done,fail)=>{
     const open=indexedDB.open("smartcad",1);
     open.onupgradeneeded=()=>open.result.createObjectStore("pages");
     open.onerror=()=>fail(open.error);
-    open.onsuccess=()=>{
-      const t=open.result.transaction("pages",mode), r=action(t.objectStore("pages"));
-      t.oncomplete=()=>{ open.result.close(); done(r.result); };
-      t.onerror=t.onabort=()=>{ open.result.close(); fail(t.error); };
-    };
+    open.onsuccess=()=>{ dbNow=open.result; dbNow.onversionchange=()=>{ dbNow.close(); dbPromise=dbNow=null; }; done(dbNow); };
   });
+  return dbPromise.then(db=>new Promise((done,fail)=>{
+    const t=db.transaction("pages",mode), r=action(t.objectStore("pages"));
+    t.oncomplete=()=>done(r.result);
+    t.onerror=t.onabort=()=>fail(t.error);
+  }));
 }
 let lastFree={}, lastMeta="";
 async function stashFree() {
@@ -534,7 +537,9 @@ async function stashFree() {
 async function stash() {
   if(!docKey) return stashFree();
   if(!pageNo) return;
-  await syncDxf();
+  try { await stashPage(); } finally { await syncDxf(); }
+}
+async function stashPage() {
   const meta=JSON.stringify({docKey,name:sourceFile.name,selectedPages,pageNo});
   if(meta!==lastMeta) {
     try { await idb("readwrite",store=>store.put({...JSON.parse(meta),time:Date.now()},"session")); lastMeta=meta; } catch(error) {}
@@ -550,6 +555,22 @@ async function stash() {
   } catch(error) { status("Automatic save failed. Download your DXF files before closing."); }
 }
 setInterval(()=>{ if(!busy&&!dragging&&!erasing) stash(); },2000);
+let saveTimer=0;
+function saveSoon() {
+  clearTimeout(saveTimer);
+  saveTimer=setTimeout(()=>{ if(!busy&&!dragging&&!erasing) stash(); },300);
+}
+function flushNow() {
+  if(!dbNow||busy) return;
+  try {
+    const j=snapshot().j, store=()=>dbNow.transaction("pages","readwrite").objectStore("pages");
+    if(docKey&&pageNo&&image===original) store().put({j,blob:null},docKey+"|"+pageNo);
+    else if(!docKey&&(entities.length||image)&&(!image||lastFree.img===image))
+      store().put({j,blob:image?lastFree.blob:null,time:Date.now()},"free");
+  } catch(error) {}
+}
+addEventListener("pagehide",flushNow);
+addEventListener("beforeunload",flushNow);
 
 async function showPage(n) {
   pageNo=0;
@@ -1585,6 +1606,7 @@ $("exportBtn").onclick=()=>{
 
 // SAVE / OPEN PROJECT
 $("saveBtn").onclick=()=>{
+  stash();
   if(docKey&&selectedPages.length>1) return exportAll();
   $("exportBtn").click();
 };
@@ -1652,7 +1674,7 @@ $("uploadBtn").onclick=()=>$("file").click();
 $("explodeBtn").onclick=explode;
 function toggle(name) { aids[name]=!aids[name]; document.querySelectorAll(`[data-aid="${name}"]`).forEach(b=>b.classList.toggle("active",aids[name])); status(name.toUpperCase()+(aids[name]?" on":" off")); snapMark=null; draw(); }
 ["grid","ortho","snap"].forEach(n=>$(n+"Btn").onclick=()=>toggle(n));
-document.addEventListener("visibilitychange",()=>{ if(document.hidden) stash(); });
+document.addEventListener("visibilitychange",()=>{ if(document.hidden) { flushNow(); stash(); } });
 document.addEventListener("keydown",e=>{
   const n={F3:"snap",F7:"grid",F8:"ortho"}[e.key];
   if(n) { e.preventDefault(); toggle(n); }
